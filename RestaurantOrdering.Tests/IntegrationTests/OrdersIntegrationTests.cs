@@ -554,6 +554,33 @@ public class OrdersIntegrationTests : IntegrationTestBase
     }
 
     [Fact]
+    public async Task RetryOrder_AfterRejoiningSameSession_UsesOriginalRequestId()
+    {
+        using var staff = await CreateClientAsync();
+        var table = await OpenFirstTableAsync(staff);
+        using var guest = CreateAdditionalClient();
+        await AuthorizeGuestAsync(guest, table.AccessCode);
+        var item = (await GetMenuItemsAsync(guest))[0];
+        var request = new CreateOrderRequest
+        {
+            RequestId = Guid.NewGuid(),
+            Items = new() { new CreateOrderItemRequest { MenuItemId = item.Id, Quantity = 2, Note = "Test" } }
+        };
+        var savedRequest = System.Text.Json.JsonSerializer.Serialize(request);
+        using var first = await guest.PostAsJsonAsync("/api/guest/orders", request);
+        var original = await ReadAsync<OrderResponseDto>(first);
+
+        using var rejoined = CreateAdditionalClient();
+        await AuthorizeGuestAsync(rejoined, table.AccessCode);
+        var restored = System.Text.Json.JsonSerializer.Deserialize<CreateOrderRequest>(savedRequest);
+        Assert.NotNull(restored);
+        using var retry = await rejoined.PostAsJsonAsync("/api/guest/orders", restored);
+        Assert.Equal(original.Id, (await ReadAsync<OrderResponseDto>(retry)).Id);
+        var orders = await GetAsync<List<OrderResponseDto>>(rejoined, "/api/guest/orders");
+        Assert.Equal(original.Id, Assert.Single(orders).Id);
+    }
+
+    [Fact]
     public async Task ParallelRetries_WithSameRequestId_CreateOnlyOneOrder()
     {
         using var staff = await CreateClientAsync();

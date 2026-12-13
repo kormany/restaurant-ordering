@@ -338,7 +338,7 @@ public class OrderService : IOrderService
 
         await _context.SaveChangesAsync();
         await transaction.CommitAsync();
-        await _notifications.OrderStatusChangedAsync(order.TableSessionId, order.Id, order.Status.ToString(), order.RejectionReason);
+        await _notifications.OrdersChangedAsync(order.TableSessionId);
 
         return MapStaffOrder(order);
     }

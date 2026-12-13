@@ -11,11 +11,6 @@ public interface IRestaurantClient
     Task OrdersChanged(int sessionId);
 
     /// <summary>
-    /// A specific order status changed in the authorized guest session
-    /// </summary>
-    Task OrderStatusChanged(int sessionId, int orderId, string status, string? rejectionReason);
-
-    /// <summary>
     /// The public menu has changed
     /// </summary>
     Task MenuChanged();

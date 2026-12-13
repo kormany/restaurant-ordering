@@ -3,6 +3,7 @@
 @inject SessionState Session
 @inject GuestService GuestApi
 @inject RealtimeService Realtime
+@inject PendingOrderStorage PendingOrders
 @implements IDisposable
 <PageTitle>Vendégfelület</PageTitle>
 
@@ -28,15 +29,23 @@
                 <p class="mb-0 text-muted">Aktuális fogyasztás: <strong>@(!_ordersLoaded ? "–" : Money(SessionTotal))</strong></p>
             </div>
             <div class="d-flex flex-wrap gap-2">
-                <button class="btn btn-outline-primary" @onclick="RefreshAsync" disabled="@_busy">Frissítés</button>
-                <button class="btn btn-outline-secondary" @onclick="Leave" disabled="@(_busy || Cart.IsSubmitting)">Kilépés az asztaltól</button>
+                <button class="btn btn-outline-primary" @onclick="RefreshAsync" disabled="@ActionsDisabled">Frissítés</button>
+                <button class="btn btn-outline-secondary" @onclick="Leave" disabled="@(ActionsDisabled || Cart.IsSubmitting)">Kilépés az asztaltól</button>
             </div>
         </div>
     </section>
     <div class="d-flex flex-wrap gap-2 mb-4" role="group" aria-label="Vendégfelület nézetei">
-        <button class="@ViewClass(false)" @onclick="ShowMenu" disabled="@_busy" aria-pressed="@(!_showOrders)">Étlap és kosár (@Cart.Items.Sum(item => item.Quantity))</button>
-        <button class="@ViewClass(true)" @onclick="ShowOrdersAsync" disabled="@_busy" aria-pressed="@_showOrders">Asztal rendelései</button>
+        <button class="@ViewClass(false)" @onclick="ShowMenu" disabled="@ActionsDisabled" aria-pressed="@(!_showOrders)">Étlap és kosár (@Cart.Items.Sum(item => item.Quantity))</button>
+        <button class="@ViewClass(true)" @onclick="ShowOrdersAsync" disabled="@ActionsDisabled" aria-pressed="@_showOrders">Asztal rendelései</button>
     </div>
+    @if (!Realtime.GuestOrdersCurrent)
+    {
+        <p class="text-muted small" role="status">A rendelési adatok frissítése folyamatban, vagy átmenetileg nem elérhetők.</p>
+    }
+    @if (_refreshing)
+    {
+        <p role="status" class="text-muted small">Az étlap frissítése…</p>
+    }
     @if (_busy)
     {
         <p role="status" class="text-muted">Feldolgozás folyamatban…</p>
@@ -137,7 +146,7 @@
                                         <p class="text-muted flex-grow-1">@item.Description</p>
                                         <div class="d-flex align-items-center justify-content-between gap-2 flex-wrap">
                                             <strong>@Money(item.Price)</strong>
-                                            <button class="btn btn-primary btn-sm" @onclick="() => Cart.Add(item)" disabled="@(_busy || Cart.IsLocked || Cart.QuantityOf(item.Id) >= GuestCart.MaximumQuantity)">Kosárba</button>
+                                            <button class="btn btn-primary btn-sm" @onclick="() => Cart.Add(item)" disabled="@(ActionsDisabled || Cart.IsLocked || Cart.QuantityOf(item.Id) >= GuestCart.MaximumQuantity)">Kosárba</button>
                                         </div>
                                         @if (Cart.QuantityOf(item.Id) > 0)
                                         {
@@ -153,12 +162,26 @@
             <aside class="col-lg-5">
                 <section class="panel">
                     <h2>Kosár</h2>
-                    @if (Cart.Items.Count == 0)
+                    @if (Cart.Items.Count == 0 && !Cart.HasPendingRequest)
                     {
                         <p class="text-muted mb-0">A kosarad üres. Válassz az étlapról.</p>
                     }
                     else
                     {
+                        @if (Cart.Items.Count == 0 && Cart.HasPendingRequest)
+                        {
+                            <p class="small text-muted">Az előző oldalbetöltésből visszaállított rendelés:</p>
+                            @foreach (var pending in Cart.PendingItems)
+                            {
+                                <div class="border-bottom py-2" @key="pending.MenuItemId">
+                                    <strong>@pending.Quantity × @PendingItemName(pending.MenuItemId)</strong>
+                                    @if (!string.IsNullOrWhiteSpace(pending.Note))
+                                    {
+                                        <small class="d-block text-muted">Megjegyzés: @pending.Note</small>
+                                    }
+                                </div>
+                            }
+                        }
                         @foreach (var item in Cart.Items)
                         {
                             <div class="cart-item border-bottom py-3" @key="item.MenuItemId">
@@ -171,25 +194,25 @@
                                     <p class="text-danger small mb-1">Ez az étel már nem rendelhető. Távolítsd el a kosárból.</p>
                                 }
                                 <div class="d-flex flex-wrap align-items-center gap-2 my-2">
-                                    <button class="btn btn-outline-secondary btn-sm quantity-button" @onclick="() => Cart.ChangeQuantity(item, -1)" disabled="@(_busy || Cart.IsLocked)" aria-label="Mennyiség csökkentése">−</button>
+                                    <button class="btn btn-outline-secondary btn-sm quantity-button" @onclick="() => Cart.ChangeQuantity(item, -1)" disabled="@(ActionsDisabled || Cart.IsLocked)" aria-label="Mennyiség csökkentése">−</button>
                                     <span class="quantity-value">@item.Quantity</span>
-                                    <button class="btn btn-outline-secondary btn-sm quantity-button" @onclick="() => Cart.ChangeQuantity(item, 1)" disabled="@(_busy || Cart.IsLocked || !item.IsAvailable || item.Quantity >= GuestCart.MaximumQuantity)" aria-label="Mennyiség növelése">+</button>
+                                    <button class="btn btn-outline-secondary btn-sm quantity-button" @onclick="() => Cart.ChangeQuantity(item, 1)" disabled="@(ActionsDisabled || Cart.IsLocked || !item.IsAvailable || item.Quantity >= GuestCart.MaximumQuantity)" aria-label="Mennyiség növelése">+</button>
                                     <small class="text-muted">@Money(item.Price) / adag</small>
-                                    <button class="btn btn-outline-danger btn-sm ms-auto" @onclick="() => Cart.Remove(item)" disabled="@(_busy || Cart.IsLocked)">Törlés</button>
+                                    <button class="btn btn-outline-danger btn-sm ms-auto" @onclick="() => Cart.Remove(item)" disabled="@(ActionsDisabled || Cart.IsLocked)">Törlés</button>
                                 </div>
                                 <label class="form-label small" for="@($"note-{item.MenuItemId}")">Megjegyzés (opcionális)</label>
                                 <textarea id="@($"note-{item.MenuItemId}")" class="form-control form-control-sm" rows="2" maxlength="500" placeholder="Pl. hagyma nélkül" @bind="item.Note" @bind:event="oninput" disabled="@(_busy || Cart.IsLocked)"></textarea>
                             </div>
                         }
                         <div class="d-flex justify-content-between fw-bold fs-5 my-3">
-                            <span>Kosár összesen</span><span>@Money(Cart.Total)</span>
+                            <span>Kosár összesen</span><span>@(Cart.Items.Count == 0 && Cart.HasPendingRequest ? "–" : Money(Cart.Total))</span>
                         </div>
                         <p class="small text-muted">A végleges árat a szerver állapítja meg. A leadott rendelés már nem módosítható.</p>
                         @if (Cart.HasPendingRequest)
                         {
                             <p class="alert alert-warning">Egy korábbi rendelés eredménye bizonytalan. Az újrapróbálás ugyanazt a kérést küldi el. Addig a kosár nem szerkeszthető.</p>
                         }
-                        <button class="btn btn-success w-100" @onclick="SubmitAsync" disabled="@(_busy || !Cart.CanSubmit || (!Cart.HasPendingRequest && !_menuLoaded))">@(Cart.HasPendingRequest ? "Rendelés biztonságos újrapróbálása" : "Rendelés leadása")</button>
+                        <button class="btn btn-success w-100" @onclick="SubmitAsync" disabled="@(ActionsDisabled || !Cart.CanSubmit || (!Cart.HasPendingRequest && !_menuLoaded))">@(Cart.HasPendingRequest ? "Rendelés biztonságos újrapróbálása" : "Rendelés leadása")</button>
                     }
                 </section>
             </aside>
@@ -204,7 +227,7 @@ else
         <form @onsubmit="JoinAsync" @onsubmit:preventDefault>
             <label class="form-label" for="access-code">Asztalkód</label>
             <input id="access-code" class="form-control mb-3" @bind="_accessCode" required minlength="6" autocomplete="off" />
-            <button type="submit" class="btn btn-primary" disabled="@_busy">@(_busy ? "Csatlakozás…" : "Csatlakozás")</button>
+            <button type="submit" class="btn btn-primary" disabled="@ActionsDisabled">@(_busy ? "Csatlakozás…" : "Csatlakozás")</button>
         </form>
     </section>
 }
@@ -214,14 +237,16 @@ else
     private string? _error;
     private string? _success;
     private bool _busy;
+    private bool _refreshing;
+    private bool ActionsDisabled => _busy || _refreshing;
     private bool _refreshPending;
     private string? _refreshError;
     private bool _disposed;
     private bool _showOrders;
     private bool _menuLoaded;
     private List<MenuCategoryDto> _menu = [];
-    private List<OrderResponseDto> _orders = [];
-    private bool _ordersLoaded;
+    private IReadOnlyList<OrderResponseDto> _orders => Realtime.GuestOrders;
+    private bool _ordersLoaded => Realtime.GuestOrdersAvailable;
     private decimal SessionTotal => _orders.Where(order => order.Status != nameof(OrderStatus.Rejected)).Sum(order => order.TotalAmount);
     private GuestCart Cart => Session.Cart;
 
@@ -235,7 +260,7 @@ else
 
     private async Task JoinAsync()
     {
-        if (_busy) return;
+        if (ActionsDisabled) return;
         _busy = true;
         _error = null;
         _success = null;
@@ -258,7 +283,7 @@ else
 
     private async Task RefreshAsync()
     {
-        if (_busy) return;
+        if (ActionsDisabled) return;
         _busy = true;
         _error = null;
         _success = null;
@@ -269,15 +294,15 @@ else
 
     private async Task LoadAsync()
     {
-        _menuLoaded = false;
+        await Realtime.RequestGuestOrdersAsync();
+        await LoadMenuAsync();
+    }
+
+    private async Task LoadMenuAsync()
+    {
         var cart = Cart;
-        _ordersLoaded = false;
-        var orders = await GuestApi.GetOrdersAsync();
-        if (!ReferenceEquals(cart, Cart)) return;
-        _orders = orders;
-        _ordersLoaded = true;
         var menu = await GuestApi.GetMenuAsync();
-        if (!ReferenceEquals(cart, Cart)) return;
+        if (!ReferenceEquals(cart, Cart) || Session.Guest is null) return;
         _menu = menu;
         if (cart.UpdateMenu(_menu))
             _error = "Az étlap megváltozott. Ellenőrizd a kosár tartalmát és árait.";
@@ -288,7 +313,8 @@ else
     private async Task SubmitAsync()
     {
         var cart = Cart;
-        if (_busy || !cart.CanSubmit || (!cart.HasPendingRequest && !_menuLoaded)) return;
+        var guest = Session.Guest;
+        if (guest is null || ActionsDisabled || !cart.CanSubmit || (!cart.HasPendingRequest && !_menuLoaded)) return;
         _busy = true;
         cart.IsSubmitting = true;
         _error = null;
@@ -313,14 +339,18 @@ else
             if (!ReferenceEquals(cart, Cart) || Session.Guest is null)
                 return;
 
-            var order = await GuestApi.CreateOrderAsync(cart.CreateRequest());
+            var sessionId = guest.SessionId;
+            var request = cart.CreateRequest();
+            await PendingOrders.SaveAsync(sessionId, request);
+            if (!ReferenceEquals(cart, Cart) || Session.Guest is null) return;
+            var order = await GuestApi.CreateOrderAsync(request);
+            await PendingOrders.RemoveAsync(sessionId);
             if (!ReferenceEquals(cart, Cart)) return;
             cart.Clear();
             _confirmPendingLeave = false;
             _success = $"A(z) #{order.Id} rendelés leadva. Végösszeg: {Money(order.TotalAmount)}.";
             _showOrders = true;
-            if (!_orders.Any(existing => existing.Id == order.Id)) _orders.Add(order);
-            await LoadAsync();
+            await Realtime.RequestGuestOrdersAsync();
         }
         catch (HttpRequestException exception)
         {
@@ -336,7 +366,7 @@ else
             }
             else if (exception.StatusCode == HttpStatusCode.Conflict)
             {
-                cart.ReleaseRequest();
+                if (!await ReleasePendingAsync(cart, guest.SessionId)) return;
                 _error = "A rendelés nem adható le. Az étlap vagy az asztal állapota megváltozott.";
                 try { await LoadAsync(); }
                 catch (HttpRequestException refreshException) { _error = refreshException.Message; _refreshPending = Session.Guest is not null; }
@@ -347,7 +377,7 @@ else
                     : exception.Message;
             else
             {
-                cart.ReleaseRequest();
+                if (!await ReleasePendingAsync(cart, guest.SessionId)) return;
                 _error = exception.Message;
             }
         }
@@ -359,27 +389,49 @@ else
         }
     }
 
-    private void OnGuestChanged()
+    private async Task<bool> ReleasePendingAsync(GuestCart cart, int sessionId)
+    {
+        try
+        {
+            await PendingOrders.RemoveAsync(sessionId);
+            cart.ReleaseRequest();
+            return true;
+        }
+        catch (HttpRequestException exception)
+        {
+            _error = exception.Message;
+            return false;
+        }
+    }
+
+    private void OnGuestChanged(RealtimeChange change)
     {
         if (_disposed) return;
         _ = InvokeAsync(async () =>
         {
-            _refreshPending = true;
-            await RefreshFromSignalRAsync();
+            if (change != RealtimeChange.Orders)
+            {
+                _refreshPending = true;
+                await RefreshFromSignalRAsync();
+            }
             if (!_disposed) StateHasChanged();
         });
     }
 
     private void OnRealtimeTick()
     {
-        if (!_disposed && (_refreshPending || (Session.Guest is null && _ordersLoaded)))
-            OnGuestChanged();
+        if (_disposed) return;
+        if (_refreshPending || (Session.Guest is null && _menuLoaded))
+            OnGuestChanged(RealtimeChange.Menu);
+        else if (Session.Guest is not null)
+            _ = InvokeAsync(StateHasChanged);
     }
 
     private async Task RefreshFromSignalRAsync()
     {
-        if (_busy || _disposed || !_refreshPending) return;
-        _busy = true;
+        if (ActionsDisabled || _disposed || !_refreshPending) return;
+        _refreshing = true;
+        StateHasChanged();
         try
         {
             while (_refreshPending && !_disposed)
@@ -394,7 +446,7 @@ else
                 }
                 try
                 {
-                    await LoadAsync();
+                    await LoadMenuAsync();
                 }
                 catch (HttpRequestException exception)
                 {
@@ -405,7 +457,7 @@ else
                 }
             }
         }
-        finally { _busy = false; }
+        finally { _refreshing = false; }
     }
 
     public void Dispose()
@@ -420,7 +472,7 @@ else
     private async Task ShowOrdersAsync()
     {
         _showOrders = true;
-        await RefreshAsync();
+        await Realtime.RequestGuestOrdersAsync();
     }
 
     private bool _confirmPendingLeave;
@@ -444,13 +496,14 @@ else
     {
         _confirmPendingLeave = false;
         _menu = [];
-        _orders = [];
-        _ordersLoaded = false;
         _refreshError = null;
         _refreshPending = false;
         _menuLoaded = false;
         _showOrders = false;
     }
+
+    private string PendingItemName(int id) => _menu.SelectMany(category => category.Items)
+        .FirstOrDefault(item => item.Id == id)?.Name ?? $"#{id} ételtétel";
 
     private string ViewClass(bool orders) => orders == _showOrders ? "btn btn-primary" : "btn btn-outline-primary";
     private static string Money(decimal amount) => $"{amount:0} Ft";

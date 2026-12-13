@@ -19,18 +19,31 @@ public sealed class RealtimeService(HttpClient httpClient, SessionState session,
     private string? _guestOrdersToken;
     private List<OrderResponseDto> _guestOrders = [];
 
-    public event Action? GuestChanged;
-    public event Action? StaffChanged;
+    private DateTime _nextSafetyRefresh = DateTime.UtcNow.AddSeconds(30);
+
+    public event Action<RealtimeChange>? GuestChanged;
+    public event Action<RealtimeChange>? StaffChanged;
     public event Action? StateChanged;
 
     public bool GuestConnected => _guestReady && _guestConnection?.State == HubConnectionState.Connected;
     public bool StaffConnected => _staffReady && _staffConnection?.State == HubConnectionState.Connected;
-    public string? GuestNotice { get; private set; }
+    private string? _guestNotice;
+    private string? _guestNoticeToken;
+    public string? GuestNotice
+    {
+        get => session.Guest?.Token == _guestNoticeToken ? _guestNotice : null;
+        private set
+        {
+            _guestNotice = value;
+            _guestNoticeToken = session.Guest?.Token;
+        }
+    }
     public string? StaffNotice { get; private set; }
     public bool GuestSessionEnded { get; private set; }
     public bool StaffSessionEnded { get; private set; }
     public IReadOnlyList<OrderResponseDto> GuestOrders => session.Guest is { } guest && _guestOrdersToken == guest.Token ? _guestOrders : [];
-    public bool GuestOrdersCurrent => session.Guest is { } guest && _guestOrdersToken == guest.Token && !_guestOrdersPending && !_guestOrdersLoading && GuestConnected;
+    public bool GuestOrdersAvailable => session.Guest is { } guest && _guestOrdersToken == guest.Token;
+    public bool GuestOrdersCurrent => GuestOrdersAvailable && !_guestOrdersPending && !_guestOrdersLoading && GuestConnected;
 
     // Independent loops keep one slow connection from blocking the other or the UI retry timer.
     public Task RunAsync(CancellationToken cancellationToken) => Task.WhenAll(
@@ -46,14 +59,26 @@ public sealed class RealtimeService(HttpClient httpClient, SessionState session,
         {
             GuestSessionEnded = true;
             GuestNotice = "A vendégmunkamenet lejárt. Csatlakozz újra az asztalhoz.";
-            GuestChanged?.Invoke();
+            GuestChanged?.Invoke(RealtimeChange.Session);
         }
         if (expired.StaffExpired)
         {
             StaffSessionEnded = true;
             StaffNotice = "A személyzeti bejelentkezés lejárt. Jelentkezz be újra.";
-            StaffChanged?.Invoke();
+            StaffChanged?.Invoke(RealtimeChange.All);
         }
+        if (DateTime.UtcNow >= _nextSafetyRefresh)
+        {
+            _nextSafetyRefresh = DateTime.UtcNow.AddSeconds(30);
+            if (session.Guest is not null)
+            {
+                _guestOrdersPending = true;
+                GuestChanged?.Invoke(RealtimeChange.Menu);
+            }
+            if (session.Staff is not null) StaffChanged?.Invoke(RealtimeChange.All);
+        }
+        if (session.Guest is { } guest && (_guestOrdersPending || _guestOrdersToken != guest.Token))
+            _ = RefreshGuestOrdersAsync(guest.Token);
         StateChanged?.Invoke();
         return Task.CompletedTask;
     }
@@ -79,23 +104,22 @@ public sealed class RealtimeService(HttpClient httpClient, SessionState session,
         if (_guestToken != guest?.Token)
         {
             var ended = _guestToken is not null && guest is null;
-            _guestOrders = [];
-            _guestOrdersToken = null;
-            _guestOrdersPending = guest is not null;
+            if (_guestOrdersToken != guest?.Token)
+            {
+                _guestOrders = [];
+                _guestOrdersToken = null;
+                _guestOrdersPending = guest is not null;
+            }
             await DisconnectGuestAsync();
             _guestToken = guest?.Token;
             if (guest is not null || !GuestSessionEnded)
                 GuestNotice = null;
             if (guest is not null)
                 GuestSessionEnded = false;
-            if (ended) GuestChanged?.Invoke();
+            if (ended) GuestChanged?.Invoke(RealtimeChange.Session);
         }
         if (guest is null) return;
-        if (GuestConnected)
-        {
-            if (_guestOrdersPending) await RefreshGuestOrdersAsync(guest.Token);
-            return;
-        }
+        if (GuestConnected) return;
 
         await DisconnectGuestAsync();
         try
@@ -109,28 +133,15 @@ public sealed class RealtimeService(HttpClient httpClient, SessionState session,
             _guestConnection = connection;
             connection.On<int>(nameof(IRestaurantClient.OrdersChanged), sessionId =>
             {
-                if (session.Guest?.Token == guest.Token && sessionId == guest.SessionId)
-                {
-                    GuestSessionEnded = false;
-                    GuestNotice ??= "Az asztal rendelései frissültek.";
-                    _guestOrdersPending = true;
-                    _ = RefreshGuestOrdersAsync(guest.Token);
-                    GuestChanged?.Invoke();
-                    StateChanged?.Invoke();
-                }
-            });
-            connection.On<int, int, string, string?>(nameof(IRestaurantClient.OrderStatusChanged), (sessionId, orderId, status, reason) =>
-            {
                 if (session.Guest?.Token != guest.Token || sessionId != guest.SessionId) return;
-                GuestNotice = $"#{orderId} rendelés: {OrderStatusDisplay.Label(status)}.";
-                if (!string.IsNullOrWhiteSpace(reason)) GuestNotice += $" Indok: {reason}";
                 _guestOrdersPending = true;
-                GuestChanged?.Invoke();
+                GuestNotice = null;
+                _ = RefreshGuestOrdersAsync(guest.Token);
                 StateChanged?.Invoke();
             });
             connection.On(nameof(IRestaurantClient.MenuChanged), () =>
             {
-                if (session.Guest?.Token == guest.Token) GuestChanged?.Invoke();
+                if (session.Guest?.Token == guest.Token) GuestChanged?.Invoke(RealtimeChange.Menu);
             });
             connection.On<int>(nameof(IRestaurantClient.SessionClosed), sessionId =>
             {
@@ -148,7 +159,7 @@ public sealed class RealtimeService(HttpClient httpClient, SessionState session,
             {
                 _guestReady = true;
                 _guestOrdersPending = true;
-                GuestChanged?.Invoke();
+                GuestChanged?.Invoke(RealtimeChange.Menu);
                 await RefreshGuestOrdersAsync(guest.Token);
             }
         }
@@ -158,7 +169,7 @@ public sealed class RealtimeService(HttpClient httpClient, SessionState session,
             {
                 GuestSessionEnded = true;
                 GuestNotice = "Az asztal munkamenete lezárult vagy lejárt. Csatlakozz újra.";
-                GuestChanged?.Invoke();
+                GuestChanged?.Invoke(RealtimeChange.Session);
             }
             logger.LogDebug(exception, "Guest session could not be refreshed.");
         }
@@ -183,7 +194,7 @@ public sealed class RealtimeService(HttpClient httpClient, SessionState session,
             else
             {
                 if (!StaffSessionEnded) StaffNotice = null;
-                StaffChanged?.Invoke();
+                StaffChanged?.Invoke(RealtimeChange.All);
             }
         }
         if (staff is null || StaffConnected)
@@ -194,9 +205,9 @@ public sealed class RealtimeService(HttpClient httpClient, SessionState session,
         {
             var connection = CreateConnection(staff.Token);
             _staffConnection = connection;
-            connection.On<int>(nameof(IRestaurantClient.OrdersChanged), _ => NotifyStaff(staff.Token, "A rendeléslista frissült."));
-            connection.On(nameof(IRestaurantClient.TablesChanged), () => NotifyStaff(staff.Token, "Az asztallista frissült."));
-            connection.On(nameof(IRestaurantClient.MenuChanged), () => NotifyStaff(staff.Token, "Az étlap frissült."));
+            connection.On<int>(nameof(IRestaurantClient.OrdersChanged), _ => NotifyStaff(staff.Token, RealtimeChange.Orders));
+            connection.On(nameof(IRestaurantClient.TablesChanged), () => NotifyStaff(staff.Token, RealtimeChange.Tables));
+            connection.On(nameof(IRestaurantClient.MenuChanged), () => NotifyStaff(staff.Token, RealtimeChange.Menu));
             connection.Closed += _ =>
             {
                 if (ReferenceEquals(_staffConnection, connection)) _staffReady = false;
@@ -207,7 +218,7 @@ public sealed class RealtimeService(HttpClient httpClient, SessionState session,
             if (session.Staff?.Token == staff.Token)
             {
                 _staffReady = true;
-                StaffChanged?.Invoke();
+                StaffChanged?.Invoke(RealtimeChange.All);
             }
         }
         catch (HttpRequestException exception) when (exception.StatusCode is System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden)
@@ -217,7 +228,7 @@ public sealed class RealtimeService(HttpClient httpClient, SessionState session,
                 session.Logout();
                 StaffSessionEnded = true;
                 StaffNotice = "A személyzeti bejelentkezés már nem érvényes. Jelentkezz be újra.";
-                StaffChanged?.Invoke();
+                StaffChanged?.Invoke(RealtimeChange.All);
             }
         }
         catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
@@ -226,16 +237,38 @@ public sealed class RealtimeService(HttpClient httpClient, SessionState session,
         }
     }
 
+    public Task RequestGuestOrdersAsync()
+    {
+        if (session.Guest is not { } guest) return Task.CompletedTask;
+        _guestOrdersPending = true;
+        return RefreshGuestOrdersAsync(guest.Token);
+    }
+
     private async Task RefreshGuestOrdersAsync(string token)
     {
         if (_guestOrdersLoading || session.Guest?.Token != token) return;
         _guestOrdersLoading = true;
         _guestOrdersPending = false;
+        StateChanged?.Invoke();
         try
         {
             var orders = await guestApi.GetOrdersAsync();
             if (session.Guest?.Token == token)
             {
+                // Derive notices from the authorized REST snapshot, never from event payloads.
+                if (_guestOrdersToken == token && !_guestOrdersPending)
+                {
+                    var changed = orders.LastOrDefault(order => _guestOrders.Any(previous =>
+                        previous.Id == order.Id && previous.Status != order.Status));
+                    if (changed is not null)
+                    {
+                        GuestNotice = $"#{changed.Id} rendelés: {OrderStatusDisplay.Label(changed.Status)}.";
+                        if (!string.IsNullOrWhiteSpace(changed.RejectionReason))
+                            GuestNotice += $" Indok: {changed.RejectionReason}";
+                    }
+                    else if (orders.Any(order => !_guestOrders.Any(previous => previous.Id == order.Id)))
+                        GuestNotice = "Új rendelés érkezett az asztalhoz.";
+                }
                 _guestOrders = orders;
                 _guestOrdersToken = token;
             }
@@ -243,27 +276,33 @@ public sealed class RealtimeService(HttpClient httpClient, SessionState session,
         catch (Exception exception)
         {
             if (session.Guest?.Token == token) _guestOrdersPending = true;
-            else if (session.Guest is null)
+            else if (session.Guest is null && !GuestSessionEnded)
             {
                 GuestSessionEnded = true;
                 GuestNotice = "Az asztal munkamenete lezárult vagy lejárt. Csatlakozz újra.";
-                GuestChanged?.Invoke();
+                GuestChanged?.Invoke(RealtimeChange.Session);
             }
             logger.LogDebug(exception, "Guest order snapshot could not be refreshed.");
         }
         finally
         {
             _guestOrdersLoading = false;
+            GuestChanged?.Invoke(RealtimeChange.Orders);
             StateChanged?.Invoke();
         }
     }
 
-    private void NotifyStaff(string token, string notice)
+    private void NotifyStaff(string token, RealtimeChange change)
     {
         if (session.Staff?.Token == token)
         {
-            StaffNotice = notice;
-            StaffChanged?.Invoke();
+            StaffNotice = change switch
+            {
+                RealtimeChange.Orders => "A rendeléslista frissült.",
+                RealtimeChange.Tables => "Az asztallista frissült.",
+                _ => "Az étlap frissült."
+            };
+            StaffChanged?.Invoke(change);
             StateChanged?.Invoke();
         }
     }
@@ -276,7 +315,7 @@ public sealed class RealtimeService(HttpClient httpClient, SessionState session,
         _guestOrdersPending = false;
         GuestSessionEnded = true;
         GuestNotice = "Az asztalt lezárták. A munkamenet véget ért.";
-        GuestChanged?.Invoke();
+        GuestChanged?.Invoke(RealtimeChange.Session);
         StateChanged?.Invoke();
     }
 

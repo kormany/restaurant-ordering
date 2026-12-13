@@ -4,6 +4,8 @@ using System.Threading.Channels;
 using Microsoft.AspNetCore.Http.Connections;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.AspNetCore.SignalR.Client;
+using Microsoft.Extensions.DependencyInjection;
+using RestaurantOrdering.Api.Hubs;
 using RestaurantOrdering.Shared.DTOs.Guest;
 using RestaurantOrdering.Shared.DTOs.Staff;
 using RestaurantOrdering.Shared.SignalR;
@@ -152,6 +154,31 @@ public class RestaurantHubIntegrationTests(CustomWebApplicationFactory factory) 
     }
 
     [Fact]
+    public async Task LateOrderInvalidation_AfterSessionClosed_CannotRevealOrderDetails()
+    {
+        using var staff = await CreateClientAsync();
+        var table = await OpenFirstTableAsync(staff);
+        using var guest = CreateAdditionalClient();
+        await AuthorizeGuestAsync(guest, table.AccessCode);
+        var order = await SubmitOrderAsync(guest, await RestaurantTestHelper.GetFirstMenuItemIdAsync(guest));
+        await SetStatusAsync(staff, order.Id, "Rejected", "Unavailable");
+        var sessionId = await CurrentSessionIdAsync(staff, table.TableId);
+        await using var hub = CreateHub(guest);
+        var closures = Observe(hub, nameof(IRestaurantClient.SessionClosed));
+        var invalidations = Observe(hub, nameof(IRestaurantClient.OrdersChanged));
+        await ConnectAsync(hub);
+        using var closed = await staff.PostAsync($"/api/Tables/{table.TableId}/close?sessionId={sessionId}", null);
+        Assert.Equal(HttpStatusCode.NoContent, closed.StatusCode);
+        Assert.Equal(sessionId, await NextAsync(closures));
+
+        // Simulate a delayed notification from a previously committed write.
+        await Factory.Services.GetRequiredService<RestaurantNotifications>().OrdersChangedAsync(sessionId);
+        Assert.Equal(sessionId, await NextAsync(invalidations));
+        using var response = await guest.GetAsync("/api/guest/orders");
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+    }
+
+    [Fact]
     public async Task UnauthenticatedConnection_IsRejected()
     {
         using var client = await CreateClientAsync();
@@ -249,7 +276,7 @@ public class RestaurantHubIntegrationTests(CustomWebApplicationFactory factory) 
     }
 
     [Fact]
-    public async Task RejectedOrder_NotificationContainsReasonAndOrderId()
+    public async Task RejectedOrder_NotificationInvalidatesSnapshotAndReasonIsAvailableThroughRest()
     {
         using var staff = await CreateClientAsync();
         var table = await OpenFirstTableAsync(staff);
@@ -258,16 +285,15 @@ public class RestaurantHubIntegrationTests(CustomWebApplicationFactory factory) 
         var order = await SubmitOrderAsync(guest, await RestaurantTestHelper.GetFirstMenuItemIdAsync(guest));
         var sessionId = await CurrentSessionIdAsync(staff, table.TableId);
         await using var hub = CreateHub(guest);
-        var events = Channel.CreateUnbounded<(int SessionId, int OrderId, string Status, string? Reason)>();
-        using var subscription = hub.On<int, int, string, string?>(nameof(IRestaurantClient.OrderStatusChanged),
-            (session, id, status, reason) => { events.Writer.TryWrite((session, id, status, reason)); });
+        var events = Observe(hub, nameof(IRestaurantClient.OrdersChanged));
         await ConnectAsync(hub);
         await SetStatusAsync(staff, order.Id, "Rejected", "Unavailable");
-        var notice = await events.Reader.ReadAsync().AsTask().WaitAsync(NotificationTimeout);
-        Assert.Equal(sessionId, notice.SessionId);
-        Assert.Equal(order.Id, notice.OrderId);
-        Assert.Equal("Rejected", notice.Status);
-        Assert.Equal("Unavailable", notice.Reason);
+        Assert.Equal(sessionId, await NextAsync(events));
+        var orders = await GetAsync<List<OrderResponseDto>>(guest, "/api/guest/orders");
+        var rejected = Assert.Single(orders, entry => entry.Id == order.Id);
+        Assert.Equal("Rejected", rejected.Status);
+        Assert.Equal("Unavailable", rejected.RejectionReason);
+        await AssertNoNotificationAsync(events);
     }
 
     [Fact]

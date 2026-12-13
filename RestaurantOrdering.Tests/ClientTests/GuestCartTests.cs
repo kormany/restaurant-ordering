@@ -64,6 +64,32 @@ public class GuestCartTests
     }
 
     [Fact]
+    public void RestoredPendingRequest_RetainsIdentityAndPayloadWithoutAnEditableCart()
+    {
+        var original = new GuestCart();
+        original.Add(Item);
+        Assert.Single(original.Items).Note = "No onions";
+        var request = original.CreateRequest();
+        var serialized = System.Text.Json.JsonSerializer.Serialize(request);
+        var restored = System.Text.Json.JsonSerializer.Deserialize<CreateOrderRequest>(serialized);
+        Assert.NotNull(restored);
+        var cart = new GuestCart();
+        cart.RestoreRequest(restored);
+        Assert.True(cart.CanSubmit);
+        Assert.True(cart.IsLocked);
+        cart.Add(Item);
+        Assert.Empty(cart.Items);
+        var retry = cart.CreateRequest();
+        Assert.Equal(request.RequestId, retry.RequestId);
+        Assert.NotNull(retry.Items);
+        var item = Assert.Single(retry.Items);
+        Assert.NotNull(item);
+        Assert.Equal(1, item.MenuItemId);
+        Assert.Equal(1, item.Quantity);
+        Assert.Equal("No onions", item.Note);
+    }
+
+    [Fact]
     public void SessionChangeAndExpiration_ClearOnlyTheRelevantState()
     {
         var state = new SessionState();

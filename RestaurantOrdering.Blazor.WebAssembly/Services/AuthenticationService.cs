@@ -3,13 +3,15 @@ using RestaurantOrdering.Shared.DTOs.Staff;
 
 namespace RestaurantOrdering.Blazor.WebAssembly.Services;
 
-public class AuthenticationService(ApiClient api, SessionState session)
+public class AuthenticationService(ApiClient api, SessionState session, PendingOrderStorage pendingOrders)
 {
     public async Task JoinAsync(string accessCode)
     {
         var guest = await api.PostAsync<GuestSessionJoinResponse>("api/guest/sessions/join",
             new GuestSessionJoinRequest { AccessCode = accessCode.Trim() });
+        var pending = await pendingOrders.LoadAsync(guest.SessionId);
         session.SetGuest(guest);
+        if (pending is not null) session.Cart.RestoreRequest(pending);
     }
 
     public async Task LoginAsync(string email, string password)

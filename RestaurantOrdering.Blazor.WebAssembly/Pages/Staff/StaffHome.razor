@@ -27,18 +27,22 @@
             <div class="text-muted">@staff.Email</div>
         </div>
         <div class="d-flex flex-wrap gap-2">
-            <button type="button" class="btn btn-outline-primary" @onclick="RefreshAsync" disabled="@_busy">Frissítés</button>
-            <button type="button" class="btn btn-outline-secondary" @onclick="LogoutAsync" disabled="@_busy">Kijelentkezés</button>
+            <button type="button" class="btn btn-outline-primary" @onclick="RefreshAsync" disabled="@ActionsDisabled">Frissítés</button>
+            <button type="button" class="btn btn-outline-secondary" @onclick="LogoutAsync" disabled="@ActionsDisabled">Kijelentkezés</button>
         </div>
     </section>
     <nav class="d-flex flex-wrap gap-2 mb-4" aria-label="Személyzeti funkciók">
-        <button type="button" class="@ViewClass(StaffView.Orders)" @onclick="() => SwitchViewAsync(StaffView.Orders)" disabled="@_busy">Rendelések</button>
-        <button type="button" class="@ViewClass(StaffView.Tables)" @onclick="() => SwitchViewAsync(StaffView.Tables)" disabled="@_busy">Asztalok</button>
-        <button type="button" class="@ViewClass(StaffView.Menu)" @onclick="() => SwitchViewAsync(StaffView.Menu)" disabled="@_busy">Étlapkezelés</button>
+        <button type="button" class="@ViewClass(StaffView.Orders)" @onclick="() => SwitchViewAsync(StaffView.Orders)" disabled="@ActionsDisabled">Rendelések</button>
+        <button type="button" class="@ViewClass(StaffView.Tables)" @onclick="() => SwitchViewAsync(StaffView.Tables)" disabled="@ActionsDisabled">Asztalok</button>
+        <button type="button" class="@ViewClass(StaffView.Menu)" @onclick="() => SwitchViewAsync(StaffView.Menu)" disabled="@ActionsDisabled">Étlapkezelés</button>
     </nav>
     @if (_busy)
     {
         <p role="status" class="text-muted">Művelet folyamatban…</p>
+    }
+    @if (_refreshing)
+    {
+        <p role="status" class="text-muted small">Adatok frissítése…</p>
     }
     @if (!_loaded)
     {
@@ -53,7 +57,7 @@
             <h2 class="mb-0">Rendelések</h2>
             <div class="d-flex align-items-center gap-2">
                 <label for="order-filter" class="form-label mb-0">Állapot</label>
-                <select id="order-filter" class="form-select" value="@_statusFilter" @onchange="FilterChangedAsync" disabled="@_busy">
+                <select id="order-filter" class="form-select" value="@_statusFilter" @onchange="FilterChangedAsync" disabled="@ActionsDisabled">
                     <option value="">Mind</option>
                     <option value="@nameof(OrderStatus.Submitted)">Leadott</option>
                     <option value="@nameof(OrderStatus.Accepted)">Elfogadott</option>
@@ -109,25 +113,25 @@
                         <form @onsubmit="() => RejectAsync(order.Id)" @onsubmit:preventDefault>
                             <fieldset disabled="@_busy">
                                 <label class="form-label" for="rejection-reason">Elutasítás indoka</label>
-                                <textarea id="rejection-reason" class="form-control mb-2" rows="2" maxlength="500" required @bind="_rejectionReason"></textarea>
-                                <button type="submit" class="btn btn-danger">Elutasítás megerősítése</button>
+                                <textarea id="rejection-reason" class="form-control mb-2" rows="2" maxlength="500" required @bind="_rejectionReason" @bind:event="oninput"></textarea>
+                                <button type="submit" class="btn btn-danger" disabled="@ActionsDisabled">Elutasítás megerősítése</button>
                                 <button type="button" class="btn btn-outline-secondary" @onclick="CancelRejection">Mégse</button>
                             </fieldset>
                         </form>
                     }
                     else
                     {
-                        <button type="button" class="btn btn-success" @onclick='() => ChangeStatusAsync(order.Id, nameof(OrderStatus.Accepted))' disabled="@_busy">Elfogadás</button>
-                        <button type="button" class="btn btn-outline-danger" @onclick="() => BeginRejection(order.Id)" disabled="@_busy">Elutasítás</button>
+                        <button type="button" class="btn btn-success" @onclick='() => ChangeStatusAsync(order.Id, nameof(OrderStatus.Accepted))' disabled="@ActionsDisabled">Elfogadás</button>
+                        <button type="button" class="btn btn-outline-danger" @onclick="() => BeginRejection(order.Id)" disabled="@ActionsDisabled">Elutasítás</button>
                     }
                 }
                 else if (order.Status == nameof(OrderStatus.Accepted))
                 {
-                    <button type="button" class="btn btn-primary" @onclick='() => ChangeStatusAsync(order.Id, nameof(OrderStatus.Prepared))' disabled="@_busy">Elkészült</button>
+                    <button type="button" class="btn btn-primary" @onclick='() => ChangeStatusAsync(order.Id, nameof(OrderStatus.Prepared))' disabled="@ActionsDisabled">Elkészült</button>
                 }
                 else if (order.Status == nameof(OrderStatus.Prepared))
                 {
-                    <button type="button" class="btn btn-success" @onclick='() => ChangeStatusAsync(order.Id, nameof(OrderStatus.Served))' disabled="@_busy">Felszolgált</button>
+                    <button type="button" class="btn btn-success" @onclick='() => ChangeStatusAsync(order.Id, nameof(OrderStatus.Served))' disabled="@ActionsDisabled">Felszolgált</button>
                 }
             </article>
         }
@@ -141,9 +145,9 @@
                 <fieldset disabled="@_busy" class="d-flex flex-wrap align-items-end gap-2">
                     <div>
                         <label for="table-name" class="form-label">Név vagy sorszám</label>
-                        <input id="table-name" class="form-control" @bind="_tableName" maxlength="50" required />
+                        <input id="table-name" class="form-control" @bind="_tableName" @bind:event="oninput" maxlength="50" required />
                     </div>
-                    <button type="submit" class="btn btn-primary">Létrehozás</button>
+                    <button type="submit" class="btn btn-primary" disabled="@ActionsDisabled">Létrehozás</button>
                 </fieldset>
             </form>
         </section>
@@ -172,17 +176,17 @@
                             <td>
                                 @if (!table.IsOpen)
                                 {
-                                    <button type="button" class="btn btn-sm btn-success" @onclick="() => OpenTableAsync(table.Id)" disabled="@_busy">Megnyitás</button>
+                                    <button type="button" class="btn btn-sm btn-success" @onclick="() => OpenTableAsync(table.Id)" disabled="@ActionsDisabled">Megnyitás</button>
                                 }
                                 else if (_closeTableId == table.Id)
                                 {
                                     <div class="small mb-1">Fizetés megtörtént?</div>
-                                    <button type="button" class="btn btn-sm btn-danger" @onclick="() => CloseTableAsync(table.Id)" disabled="@_busy">Lezárás megerősítése</button>
-                                    <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="CancelClose" disabled="@_busy">Mégse</button>
+                                    <button type="button" class="btn btn-sm btn-danger" @onclick="() => CloseTableAsync(table.Id)" disabled="@ActionsDisabled">Lezárás megerősítése</button>
+                                    <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="CancelClose" disabled="@ActionsDisabled">Mégse</button>
                                 }
                                 else
                                 {
-                                    <button type="button" class="btn btn-sm btn-outline-danger" @onclick="() => BeginClose(table)" disabled="@_busy">Lezárás</button>
+                                    <button type="button" class="btn btn-sm btn-outline-danger" @onclick="() => BeginClose(table)" disabled="@ActionsDisabled">Lezárás</button>
                                 }
                             </td>
                         </tr>
@@ -196,7 +200,7 @@
     {
         <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
             <h2 class="mb-0">Étlapkezelés</h2>
-            <button type="button" class="btn btn-primary" @onclick="BeginCreateItem" disabled="@(_busy || _menu.Count == 0)">Új tétel</button>
+            <button type="button" class="btn btn-primary" @onclick="BeginCreateItem" disabled="@(ActionsDisabled || _menu.Count == 0)">Új tétel</button>
         </div>
         @if (_editItem is { } edit)
         {
@@ -205,9 +209,9 @@
                 <form @onsubmit="SaveItemAsync" @onsubmit:preventDefault>
                     <fieldset disabled="@_busy">
                         <label for="item-name" class="form-label">Név</label>
-                        <input id="item-name" class="form-control mb-3" @bind="edit.Name" maxlength="150" required />
+                        <input id="item-name" class="form-control mb-3" @bind="edit.Name" @bind:event="oninput" maxlength="150" required />
                         <label for="item-description" class="form-label">Leírás</label>
-                        <textarea id="item-description" class="form-control mb-3" @bind="edit.Description" rows="3" maxlength="1000"></textarea>
+                        <textarea id="item-description" class="form-control mb-3" @bind="edit.Description" @bind:event="oninput" rows="3" maxlength="1000"></textarea>
                         <div class="row">
                             <div class="col-md-6 mb-3">
                                 <label for="item-category" class="form-label">Kategória</label>
@@ -230,7 +234,7 @@
                                 <label class="form-check-label" for="item-available">Rendelhető</label>
                             </div>
                         }
-                        <button type="submit" class="btn btn-primary">Mentés</button>
+                        <button type="submit" class="btn btn-primary" disabled="@ActionsDisabled">Mentés</button>
                         <button type="button" class="btn btn-outline-secondary" @onclick="CancelItemEdit">Mégse</button>
                     </fieldset>
                 </form>
@@ -256,14 +260,14 @@
                         <div class="d-flex flex-wrap gap-2 align-items-start">
                             @if (_deleteItemId == item.Id)
                             {
-                                <button type="button" class="btn btn-sm btn-danger" @onclick="() => DeleteItemAsync(item.Id)" disabled="@_busy">Törlés megerősítése</button>
-                                <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="CancelDelete" disabled="@_busy">Mégse</button>
+                                <button type="button" class="btn btn-sm btn-danger" @onclick="() => DeleteItemAsync(item.Id)" disabled="@ActionsDisabled">Törlés megerősítése</button>
+                                <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="CancelDelete" disabled="@ActionsDisabled">Mégse</button>
                             }
                             else
                             {
-                                <button type="button" class="btn btn-sm btn-outline-primary" @onclick="() => BeginEditItem(category.Id, item)" disabled="@_busy">Szerkesztés</button>
-                                <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => ToggleAvailabilityAsync(item)" disabled="@_busy">@(item.IsAvailable ? "Elérhetetlenné tétel" : "Elérhetővé tétel")</button>
-                                <button type="button" class="btn btn-sm btn-outline-danger" @onclick="() => BeginDelete(item)" disabled="@_busy">Törlés</button>
+                                <button type="button" class="btn btn-sm btn-outline-primary" @onclick="() => BeginEditItem(category.Id, item)" disabled="@ActionsDisabled">Szerkesztés</button>
+                                <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => ToggleAvailabilityAsync(item)" disabled="@ActionsDisabled">@(item.IsAvailable ? "Elérhetetlenné tétel" : "Elérhetővé tétel")</button>
+                                <button type="button" class="btn btn-sm btn-outline-danger" @onclick="() => BeginDelete(item)" disabled="@ActionsDisabled">Törlés</button>
                             }
                         </div>
                     </div>

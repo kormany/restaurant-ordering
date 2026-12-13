@@ -42,16 +42,6 @@ public class RestaurantNotifications
         _hub.Clients.Group(RestaurantHub.StaffGroup).TablesChanged());
 
     /// <summary>
-    /// Notify guests of the specific status change and refresh order lists
-    /// </summary>
-    public async Task OrderStatusChangedAsync(int sessionId, int orderId, string status, string? rejectionReason)
-    {
-        await PublishAsync(() => _hub.Clients.Group(RestaurantHub.SessionGroup(sessionId))
-            .OrderStatusChanged(sessionId, orderId, status, rejectionReason));
-        await OrdersChangedAsync(sessionId);
-    }
-
-    /// <summary>
     /// Notify connected clients of a public menu change
     /// </summary>
     public Task MenuChangedAsync() => PublishAsync(() => _hub.Clients.All.MenuChanged());

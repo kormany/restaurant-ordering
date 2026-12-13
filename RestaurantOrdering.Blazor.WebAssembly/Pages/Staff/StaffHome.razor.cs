@@ -16,6 +16,8 @@ public partial class StaffHome
     private string? _error;
     private string? _success;
     private bool _busy;
+    private bool _refreshing;
+    private bool ActionsDisabled => _busy || _refreshing;
     private bool _refreshPending;
     private string? _refreshError;
     private bool _disposed;
@@ -44,7 +46,7 @@ public partial class StaffHome
 
     private async Task LoginAsync()
     {
-        if (_busy) return;
+        if (ActionsDisabled) return;
         ResetView();
         try
         {
@@ -59,7 +61,7 @@ public partial class StaffHome
 
     private async Task LogoutAsync()
     {
-        if (_busy) return;
+        if (ActionsDisabled) return;
         _busy = true;
         ResetView();
         ClearMessages();
@@ -103,8 +105,9 @@ public partial class StaffHome
 
     private async Task SwitchViewAsync(StaffView view)
     {
-        if (_busy || _view == view) return;
+        if (ActionsDisabled || _view == view) return;
         _view = view;
+        _loaded = false;
         _editItem = null;
         ClearConfirmations();
         await RefreshAsync();
@@ -112,8 +115,9 @@ public partial class StaffHome
 
     private async Task FilterChangedAsync(Microsoft.AspNetCore.Components.ChangeEventArgs args)
     {
-        if (_busy) return;
+        if (ActionsDisabled) return;
         _statusFilter = args.Value?.ToString() ?? string.Empty;
+        _loaded = false;
         CancelRejection();
         await RefreshAsync();
     }
@@ -126,7 +130,6 @@ public partial class StaffHome
 
     private async Task LoadAsync()
     {
-        _loaded = false;
         switch (_view)
         {
             case StaffView.Orders:
@@ -149,7 +152,7 @@ public partial class StaffHome
 
     private async Task RunAsync(Func<Task> action, string? conflictMessage = null)
     {
-        if (_busy) return;
+        if (ActionsDisabled) return;
         _busy = true;
         ClearMessages();
         try { await action(); }
@@ -157,7 +160,7 @@ public partial class StaffHome
         {
             if (Session.Staff is null)
                 ResetView();
-            if (!_loaded && Session.Staff is not null) _refreshPending = true;
+            if (Session.Staff is not null) _refreshPending = true;
             if (_success is not null)
                 _error = "A módosítás sikerült, de az adatok frissítése nem. " + exception.Message;
             else if (exception.StatusCode == HttpStatusCode.Conflict && conflictMessage is not null)
@@ -187,27 +190,37 @@ public partial class StaffHome
         finally { _busy = false; await RefreshFromSignalRAsync(); }
     }
 
-    private void OnStaffChanged()
+    private void OnStaffChanged(RealtimeChange change)
     {
         if (_disposed) return;
         _ = InvokeAsync(async () =>
         {
+            if (Session.Staff is not null && !AffectsCurrentView(change)) return;
             _refreshPending = true;
             await RefreshFromSignalRAsync();
             if (!_disposed) StateHasChanged();
         });
     }
 
+    private bool AffectsCurrentView(RealtimeChange change) => change switch
+    {
+        RealtimeChange.Orders => _view is StaffView.Orders or StaffView.Tables,
+        RealtimeChange.Tables => _view is StaffView.Orders or StaffView.Tables,
+        RealtimeChange.Menu => _view == StaffView.Menu,
+        _ => true
+    };
+
     private void OnRealtimeTick()
     {
         if (!_disposed && (_refreshPending || (Session.Staff is null && _loaded)))
-            OnStaffChanged();
+            OnStaffChanged(RealtimeChange.All);
     }
 
     private async Task RefreshFromSignalRAsync()
     {
-        if (_busy || _disposed || !_refreshPending) return;
-        _busy = true;
+        if (ActionsDisabled || _disposed || !_refreshPending) return;
+        _refreshing = true;
+        StateHasChanged();
         try
         {
             while (_refreshPending && !_disposed)
@@ -233,7 +246,7 @@ public partial class StaffHome
                 }
             }
         }
-        finally { _busy = false; }
+        finally { _refreshing = false; }
     }
 
     public void Dispose()
@@ -267,7 +280,7 @@ public partial class StaffHome
 
     private Task RejectAsync(int id)
     {
-        if (_busy || _rejectOrderId != id) return Task.CompletedTask;
+        if (ActionsDisabled || _rejectOrderId != id) return Task.CompletedTask;
         if (string.IsNullOrWhiteSpace(_rejectionReason) || _rejectionReason.Length > 500)
         {
             ClearMessages();
@@ -279,7 +292,7 @@ public partial class StaffHome
 
     private Task CreateTableAsync()
     {
-        if (_busy) return Task.CompletedTask;
+        if (ActionsDisabled) return Task.CompletedTask;
         if (string.IsNullOrWhiteSpace(_tableName) || _tableName.Length > 50)
         {
             ClearMessages();
@@ -356,7 +369,7 @@ public partial class StaffHome
 
     private Task SaveItemAsync()
     {
-        if (_busy || _editItem is not { } edit) return Task.CompletedTask;
+        if (ActionsDisabled || _editItem is not { } edit) return Task.CompletedTask;
         if (string.IsNullOrWhiteSpace(edit.Name) || edit.Name.Length > 150 ||
             edit.Description.Length > 1000 || edit.Price < 1 ||
             !_menu.Any(category => category.Id == edit.CategoryId))

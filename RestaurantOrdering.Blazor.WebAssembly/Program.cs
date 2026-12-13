@@ -16,6 +16,7 @@ builder.Services.AddScoped(_ => new HttpClient
 });
 builder.Services.AddScoped<ApiClient>();
 builder.Services.AddScoped<SessionState>();
+builder.Services.AddScoped<PendingOrderStorage>();
 builder.Services.AddScoped<AuthenticationService>();
 builder.Services.AddScoped<GuestService>();
 builder.Services.AddScoped<StaffService>();

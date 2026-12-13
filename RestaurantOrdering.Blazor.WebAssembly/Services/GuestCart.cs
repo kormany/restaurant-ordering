@@ -11,6 +11,8 @@ public sealed class GuestCart
     public decimal Total => _items.Sum(item => item.Price * item.Quantity);
     private CreateOrderRequest? _pendingRequest;
     public bool HasPendingRequest => _pendingRequest is not null;
+    public IEnumerable<CreateOrderItemRequest> PendingItems =>
+        _pendingRequest?.Items?.OfType<CreateOrderItemRequest>() ?? Enumerable.Empty<CreateOrderItemRequest>();
     public bool IsLocked => IsSubmitting || HasPendingRequest;
     public bool CanSubmit => !IsSubmitting && (HasPendingRequest || (_items.Count > 0 && _items.All(item => item.IsAvailable)));
     public bool IsSubmitting { get; internal set; }
@@ -54,6 +56,13 @@ public sealed class GuestCart
     }
 
     public void ReleaseRequest() => _pendingRequest = null;
+
+    public void RestoreRequest(CreateOrderRequest request)
+    {
+        if (request.RequestId is not Guid id || id == Guid.Empty || request.Items is not { Count: > 0 })
+            throw new ArgumentException("A pending request must contain an ID and items.", nameof(request));
+        _pendingRequest = request;
+    }
 
     public bool UpdateMenu(IEnumerable<MenuCategoryDto> menu)
     {
