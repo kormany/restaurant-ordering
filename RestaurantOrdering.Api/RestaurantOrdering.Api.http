@@ -1,0 +1,13 @@
+@host = https://localhost:7258
+
+GET {{host}}/api/Menu
+Accept: application/json
+
+### Staff login
+POST {{host}}/api/Auth/login
+Content-Type: application/json
+
+{
+  "email": "staff1@restaurant.local",
+  "password": "Restaurant123!"
+}
