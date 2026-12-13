@@ -46,6 +46,11 @@ public class RestaurantNotifications
     /// </summary>
     public Task MenuChangedAsync() => PublishAsync(() => _hub.Clients.All.MenuChanged());
 
+    /// <summary>Notify staff and the affected guests of a waiter call change.</summary>
+    public Task WaiterCallsChangedAsync(int sessionId) => PublishAsync(() => Task.WhenAll(
+        _hub.Clients.Group(RestaurantHub.StaffGroup).WaiterCallsChanged(sessionId),
+        _hub.Clients.Group(RestaurantHub.SessionGroup(sessionId)).WaiterCallsChanged(sessionId)));
+
     private async Task PublishAsync(Func<Task> publish)
     {
         try

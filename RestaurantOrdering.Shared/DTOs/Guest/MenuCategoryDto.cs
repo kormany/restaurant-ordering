@@ -59,6 +59,16 @@ public class MenuItemDto
     public int Version { get; set; }
 
     /// <summary>
+    /// Allergen bit mask: gluten, crustaceans, eggs, fish, peanuts, soy, milk, nuts, celery, mustard, sesame, sulphites, lupin, molluscs (bits 0-13).
+    /// </summary>
+    public int Allergens { get; set; }
+
+    /// <summary>
+    /// Tag bit mask: vegetarian, vegan, spicy (bits 0-2).
+    /// </summary>
+    public int Tags { get; set; }
+
+    /// <summary>
     /// Whether the menu item is currently available to order
     /// </summary>
     public bool IsAvailable { get; set; }

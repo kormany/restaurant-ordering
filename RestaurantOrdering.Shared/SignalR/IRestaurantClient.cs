@@ -24,4 +24,9 @@ public interface IRestaurantClient
     /// The staff table list has changed
     /// </summary>
     Task TablesChanged();
+
+    /// <summary>
+    /// Waiter call state has changed for the specified session.
+    /// </summary>
+    Task WaiterCallsChanged(int sessionId);
 }

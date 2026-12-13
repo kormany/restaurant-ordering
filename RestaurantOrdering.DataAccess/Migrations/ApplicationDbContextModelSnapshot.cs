@@ -237,6 +237,9 @@ namespace RestaurantOrdering.DataAccess.Migrations
 
             modelBuilder.Entity("RestaurantOrdering.DataAccess.Models.MenuItem", b =>
                 {
+                    b.Property<int>("Allergens").HasColumnType("INTEGER");
+                    b.Property<int>("Tags").HasColumnType("INTEGER");
+
                     b.Property<int>("Id")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER");
@@ -394,6 +397,11 @@ namespace RestaurantOrdering.DataAccess.Migrations
 
             modelBuilder.Entity("RestaurantOrdering.DataAccess.Models.TableSession", b =>
                 {
+                    b.Property<Guid?>("WaiterCallId").HasColumnType("TEXT");
+                    b.Property<string>("WaiterCallReason").HasMaxLength(200).HasColumnType("TEXT");
+                    b.Property<DateTime?>("WaiterCalledAt").HasColumnType("TEXT");
+                    b.Property<DateTime?>("WaiterAcknowledgedAt").HasColumnType("TEXT");
+
                     b.Property<int>("Id")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER");

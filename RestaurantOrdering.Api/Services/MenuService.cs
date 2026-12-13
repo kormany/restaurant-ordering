@@ -50,6 +50,8 @@ public class MenuService : IMenuService
                         Description = item.Description,
                         Price = item.Price,
                         Version = item.Version,
+                        Allergens = item.Allergens,
+                        Tags = item.Tags,
                         IsAvailable = item.IsAvailable
                     })
                     .ToList()
@@ -78,6 +80,8 @@ public class MenuService : IMenuService
             Description = request.Description?.Trim() ?? string.Empty,
             Price = request.Price,
             MenuCategoryId = request.MenuCategoryId,
+            Allergens = request.Allergens,
+            Tags = request.Tags,
             IsAvailable = true,
             IsDeleted = false
         };
@@ -125,6 +129,8 @@ public class MenuService : IMenuService
         item.Price = request.Price;
         item.MenuCategoryId = request.MenuCategoryId;
         item.IsAvailable = request.IsAvailable;
+        item.Allergens = request.Allergens;
+        item.Tags = request.Tags;
 
         await _context.SaveChangesAsync();
         await transaction.CommitAsync();
@@ -201,6 +207,8 @@ public class MenuService : IMenuService
             Description = item.Description,
             Price = item.Price,
             Version = item.Version,
+            Allergens = item.Allergens,
+            Tags = item.Tags,
             IsAvailable = item.IsAvailable
         };
     }

@@ -234,6 +234,7 @@
                                 <input id="item-price" type="number" min="1" max="2147483647" step="1" class="form-control" @bind="edit.Price" required />
                             </div>
                         </div>
+                        <MenuMetadata @bind-Allergens="edit.Allergens" @bind-Tags="edit.Tags" />
                         @if (edit.Id is not null)
                         {
                             <div class="form-check mb-3">
@@ -261,6 +262,8 @@
                         <div class="staff-menu-details">
                             <h4>@item.Name</h4>
                             <p class="text-muted staff-note mb-1">@item.Description</p>
+                            <small class="d-block">Allergének: @(item.Allergens == 0 ? "Nincs jelölve" : MenuMetadata.DescribeAllergens(item.Allergens))</small>
+                            <small class="d-block">Címkék: @(item.Tags == 0 ? "Nincs" : MenuMetadata.DescribeTags(item.Tags))</small>
                             <span class="fw-bold">@Money(item.Price)</span>
                             <span class="badge @(item.IsAvailable ? "bg-success" : "bg-secondary")">@(item.IsAvailable ? "Rendelhető" : "Nem rendelhető")</span>
                         </div>

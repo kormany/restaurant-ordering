@@ -207,6 +207,7 @@ public partial class StaffHome
         RealtimeChange.Orders => _view is StaffView.Orders or StaffView.Tables,
         RealtimeChange.Tables => _view is StaffView.Orders or StaffView.Tables,
         RealtimeChange.Menu => _view == StaffView.Menu,
+        RealtimeChange.WaiterCalls => false,
         _ => true
     };
 
@@ -361,6 +362,8 @@ public partial class StaffHome
             Description = item.Description,
             Price = (int)item.Price,
             Version = item.Version,
+            Allergens = item.Allergens,
+            Tags = item.Tags,
             IsAvailable = item.IsAvailable
         };
     }
@@ -385,7 +388,7 @@ public partial class StaffHome
                 await StaffApi.UpdateMenuItemAsync(id, new UpdateMenuItemRequest
                 {
                     Name = edit.Name.Trim(), Description = edit.Description.Trim(),
-                    MenuCategoryId = edit.CategoryId, Price = edit.Price, IsAvailable = edit.IsAvailable, Version = edit.Version
+                    MenuCategoryId = edit.CategoryId, Price = edit.Price, Allergens = edit.Allergens, Tags = edit.Tags, IsAvailable = edit.IsAvailable, Version = edit.Version
                 });
                 _success = "Az ételtétel módosítva.";
             }
@@ -394,7 +397,7 @@ public partial class StaffHome
                 await StaffApi.CreateMenuItemAsync(new CreateMenuItemRequest
                 {
                     Name = edit.Name.Trim(), Description = edit.Description.Trim(),
-                    MenuCategoryId = edit.CategoryId, Price = edit.Price
+                    MenuCategoryId = edit.CategoryId, Price = edit.Price, Allergens = edit.Allergens, Tags = edit.Tags
                 });
                 _success = "Az új ételtétel létrejött.";
             }
@@ -451,6 +454,8 @@ public partial class StaffHome
         public string Name { get; set; } = string.Empty;
         public string Description { get; set; } = string.Empty;
         public int Price { get; set; } = 1;
+        public int Allergens { get; set; }
+        public int Tags { get; set; }
         public bool IsAvailable { get; set; } = true;
     }
 }

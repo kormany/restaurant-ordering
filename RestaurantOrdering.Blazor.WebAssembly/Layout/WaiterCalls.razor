@@ -1,0 +1,183 @@
+@implements IDisposable
+@inject SessionState Session
+@inject RealtimeService Realtime
+@inject ApiClient Api
+
+@if (Session.Guest is not null || Session.Staff is not null)
+{
+    <section class="panel mb-3" aria-label="Pincérhívás">
+        <h2 class="h6">Pincérhívás</h2>
+        @if (Session.Guest is not null)
+        {
+            @if (_guestToken == Session.Guest?.Token && _guestCall is { AcknowledgedAt: null })
+            {
+                <p class="mb-1" role="status">A pincérhívás elküldve: @(_guestCall?.Reason). Nyugtázásra vár.</p>
+            }
+            else
+            {
+                @if (_guestToken == Session.Guest?.Token && _guestCall?.AcknowledgedAt is not null)
+                {
+                    <p class="text-success mb-2" role="status">A személyzet nyugtázta a hívást: @(_guestCall?.Reason).</p>
+                }
+                <div class="d-flex flex-wrap gap-2 align-items-center">
+                    <label for="waiter-reason">Hívás oka</label>
+                    <select id="waiter-reason" class="form-select w-auto" @bind="_reason" disabled="@_busy">
+                        <option>Kérdés</option><option>Számlakérés</option><option>Egyéb segítség</option>
+                    </select>
+                    <button class="btn btn-outline-primary btn-sm" disabled="@(_busy || !_guestLoaded || _guestToken != Session.Guest?.Token)" @onclick="CallAsync">Pincér hívása</button>
+                </div>
+            }
+        }
+        @if (Session.Staff is not null)
+        {
+            @if (_staffToken == Session.Staff?.Token && _staffLoaded && _staffCalls.Count == 0)
+            {
+                <p class="mb-0 text-muted">Nincs aktív pincérhívás.</p>
+            }
+            @foreach (var call in _staffCalls.Where(_ => _staffToken == Session.Staff?.Token))
+            {
+                <div class="d-flex flex-wrap gap-2 align-items-center border-bottom py-2" @key="call.Id">
+                    <strong>@call.TableName</strong><span>@call.Reason</span><small>@DisplayTime.Local(call.CalledAt)</small>
+                    <button class="btn btn-success btn-sm" disabled="@_busy" @onclick="() => AcknowledgeAsync(call)">Nyugtázás</button>
+                </div>
+            }
+        }
+        @if (_refreshError is not null)
+        {
+            <p class="text-danger mb-0" role="alert">@_refreshError</p>
+        }
+        @if (_error is not null)
+        {
+            <p class="text-danger mb-0" role="alert">@_error</p>
+        }
+    </section>
+}
+
+@code {
+    private string? _guestToken;
+    private string? _staffToken;
+    private string _reason = "Kérdés";
+    private string? _error;
+    private string? _refreshError;
+    private DateTime _nextRetry;
+    private WaiterCallDto? _guestCall;
+    private List<WaiterCallDto> _staffCalls = [];
+    private bool _guestLoaded;
+    private bool _staffLoaded;
+    private bool _busy;
+    private bool _refreshing;
+    private bool _pending;
+    private bool _disposed;
+
+    protected override void OnInitialized()
+    {
+        Realtime.StateChanged += StateChanged;
+        Realtime.GuestChanged += GuestChanged;
+        Realtime.StaffChanged += StaffChanged;
+        StateChanged();
+    }
+
+    private void StateChanged()
+    {
+        if (_disposed) return;
+        _ = InvokeAsync(async () =>
+        {
+            if (_guestToken == Session.Guest?.Token && _staffToken == Session.Staff?.Token)
+            {
+                if (_refreshError is not null && !_refreshing && DateTime.UtcNow >= _nextRetry)
+                    await RefreshAsync();
+                return;
+            }
+            _guestToken = Session.Guest?.Token;
+            _staffToken = Session.Staff?.Token;
+            _guestCall = null;
+            _staffCalls = [];
+            _guestLoaded = false;
+            _staffLoaded = false;
+            _error = null;
+            _refreshError = null;
+            await RefreshAsync();
+        });
+    }
+
+    private void GuestChanged(RealtimeChange change)
+    {
+        if (!_disposed && change is RealtimeChange.WaiterCalls or RealtimeChange.Menu or RealtimeChange.All or RealtimeChange.Session)
+            _ = InvokeAsync(RefreshAsync);
+    }
+
+    private void StaffChanged(RealtimeChange change)
+    {
+        if (!_disposed && change is RealtimeChange.WaiterCalls or RealtimeChange.Tables or RealtimeChange.All)
+            _ = InvokeAsync(RefreshAsync);
+    }
+
+    private async Task RefreshAsync()
+    {
+        _pending = true;
+        if (_refreshing || _disposed) return;
+        _refreshing = true;
+        try
+        {
+            while (_pending && !_disposed)
+            {
+                _pending = false;
+                var guestToken = Session.Guest?.Token;
+                var staffToken = Session.Staff?.Token;
+                _refreshError = null;
+                try
+                {
+                    if (guestToken is not null)
+                    {
+                        var calls = await Api.GetAsync<List<WaiterCallDto>>("api/guest/waiter-calls", guestToken);
+                        if (Session.Guest?.Token == guestToken) { _guestCall = calls.SingleOrDefault(); _guestLoaded = true; }
+                    }
+                    if (staffToken is not null)
+                    {
+                        var calls = await Api.GetAsync<List<WaiterCallDto>>("api/staff/waiter-calls", staffToken);
+                        if (Session.Staff?.Token == staffToken) { _staffCalls = calls; _staffLoaded = true; }
+                    }
+                }
+                catch (HttpRequestException exception)
+                {
+                    if ((guestToken is not null && Session.Guest?.Token == guestToken) || (staffToken is not null && Session.Staff?.Token == staffToken))
+                    {
+                        _refreshError = exception.Message;
+                        _nextRetry = DateTime.UtcNow.AddSeconds(5);
+                    }
+                }
+                if (!_disposed) StateHasChanged();
+            }
+        }
+        finally { _refreshing = false; }
+    }
+
+    private Task CallAsync() => Session.Guest is { } guest ? RunAsync(async () =>
+    {
+        await Api.PostAsync<WaiterCallDto>("api/guest/waiter-calls", new CreateWaiterCallRequest { Reason = _reason }, guest.Token);
+    }) : Task.CompletedTask;
+
+    private Task AcknowledgeAsync(WaiterCallDto call) => Session.Staff is { } staff ? RunAsync(async () =>
+    {
+        await Api.PostAsync<WaiterCallDto>($"api/staff/waiter-calls/{call.SessionId}/{call.Id}/acknowledge", null, staff.Token);
+    }) : Task.CompletedTask;
+
+    private async Task RunAsync(Func<Task> action)
+    {
+        if (_busy) return;
+        _busy = true;
+        _error = null;
+        try { await action(); }
+        catch (HttpRequestException exception) { _error = exception.Message; }
+        finally { _busy = false; }
+        await RefreshAsync();
+    }
+
+    public void Dispose()
+    {
+        _disposed = true;
+        Realtime.StateChanged -= StateChanged;
+        Realtime.GuestChanged -= GuestChanged;
+        Realtime.StaffChanged -= StaffChanged;
+    }
+}

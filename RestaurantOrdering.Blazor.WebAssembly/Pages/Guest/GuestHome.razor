@@ -130,25 +130,35 @@
         <div class="row g-4 align-items-start">
             <div class="col-lg-7">
                 <h2>Étlap</h2>
+                <details class="panel mb-3">
+                    <summary>Étlap szűrése</summary>
+                    <MenuMetadata @bind-Allergens="_excludedAllergens" @bind-Tags="_requiredTags" AllergenTitle="Kizárandó allergének" TagTitle="Kért címkék (mindegyik)" />
+                    <button class="btn btn-outline-secondary btn-sm" @onclick="ResetFilters">Szűrők törlése</button>
+                </details>
                 @if (!_menuLoaded && !_busy)
                 {
                     <p>Az étlap nem érhető el. Próbáld meg a frissítést.</p>
                 }
-                else if (!_menu.Any(category => category.Items.Count > 0) && !_busy)
+                else if (!_menu.Any(category => category.Items.Any(MatchesFilters)) && !_busy)
                 {
-                    <p>Jelenleg nincs rendelhető étel.</p>
+                    <p>Nincs a szűrésnek megfelelő rendelhető étel.</p>
                 }
-                @foreach (var category in _menu.Where(category => _menuLoaded && category.Items.Count > 0))
+                @foreach (var category in _menu.Where(category => _menuLoaded && category.Items.Any(MatchesFilters)))
                 {
                     <section class="mb-4" @key="category.Id">
                         <h3>@category.Name</h3>
                         <div class="row g-3">
-                            @foreach (var item in category.Items)
+                            @foreach (var item in category.Items.Where(MatchesFilters))
                             {
                                 <div class="col-sm-6" @key="item.Id">
                                     <article class="panel h-100 d-flex flex-column">
                                         <h4>@item.Name</h4>
                                         <p class="text-muted flex-grow-1">@item.Description</p>
+                                        <small class="mb-1">Allergének: @(item.Allergens == 0 ? "Nincs jelölve" : MenuMetadata.DescribeAllergens(item.Allergens))</small>
+                                        @if (item.Tags != 0)
+                                        {
+                                            <small class="mb-2 text-success">@MenuMetadata.DescribeTags(item.Tags)</small>
+                                        }
                                         <div class="d-flex align-items-center justify-content-between gap-2 flex-wrap">
                                             <strong>@Money(item.Price)</strong>
                                             <button class="btn btn-primary btn-sm" @onclick="() => Cart.Add(item)" disabled="@(ActionsDisabled || Cart.IsLocked || Cart.QuantityOf(item.Id) >= GuestCart.MaximumQuantity)">Kosárba</button>
@@ -238,6 +248,10 @@ else
 }
 
 @code {
+    private int _excludedAllergens;
+    private int _requiredTags;
+    private bool MatchesFilters(MenuItemDto item) => (item.Allergens & _excludedAllergens) == 0 && (item.Tags & _requiredTags) == _requiredTags;
+    private void ResetFilters() { _excludedAllergens = 0; _requiredTags = 0; }
     private string _accessCode = string.Empty;
     private string? _error;
     private string? _success;
@@ -414,7 +428,7 @@ else
         if (_disposed) return;
         _ = InvokeAsync(async () =>
         {
-            if (change != RealtimeChange.Orders)
+            if (change is not (RealtimeChange.Orders or RealtimeChange.WaiterCalls))
             {
                 _refreshPending = true;
                 await RefreshFromSignalRAsync();

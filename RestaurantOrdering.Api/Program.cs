@@ -58,6 +58,7 @@ public class Program
         builder.Services.AddScoped<IAuthService, AuthService>();
         builder.Services.AddScoped<IGuestSessionService, GuestSessionService>();
         builder.Services.AddScoped<IOrderService, OrderService>();
+        builder.Services.AddScoped<WaiterCallService>();
         builder.Services.AddSignalR();
         builder.Services.AddSingleton<RestaurantNotifications>();
         builder.Services.AddSingleton<StaffConnectionRegistry>();

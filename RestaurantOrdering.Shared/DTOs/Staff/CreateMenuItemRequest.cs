@@ -31,4 +31,16 @@ public class CreateMenuItemRequest
     /// </summary>
     [Range(1, int.MaxValue)]
     public int MenuCategoryId { get; set; }
+
+    /// <summary>
+    /// Allergen bit mask: gluten, crustaceans, eggs, fish, peanuts, soy, milk, nuts, celery, mustard, sesame, sulphites, lupin, molluscs (bits 0-13).
+    /// </summary>
+    [Range(0, 16383)]
+    public int Allergens { get; set; }
+
+    /// <summary>
+    /// Tag bit mask: vegetarian, vegan, spicy (bits 0-2).
+    /// </summary>
+    [Range(0, 7)]
+    public int Tags { get; set; }
 }

@@ -85,6 +85,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
         // Table sessions
         builder.Entity<TableSession>(entity =>
         {
+            entity.Property(x => x.WaiterCallReason).HasMaxLength(200);
             entity.HasOne(x => x.RestaurantTable)
                 .WithMany(x => x.Sessions)
                 .HasForeignKey(x => x.RestaurantTableId)

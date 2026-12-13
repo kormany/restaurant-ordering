@@ -18,6 +18,38 @@ public class RestaurantHubIntegrationTests(CustomWebApplicationFactory factory) 
     private static readonly TimeSpan NotificationTimeout = TimeSpan.FromSeconds(10);
 
     [Fact]
+    public async Task WaiterCall_NotifiesStaffAndOnlyAffectedGuestsOnCreateAndAcknowledge()
+    {
+        using var staff = await CreateClientAsync();
+        var table = await OpenFirstTableAsync(staff);
+        var tables = await GetAsync<List<RestaurantTableDto>>(staff, "/api/Tables");
+        var otherTable = tables.First(entry => entry.Id != table.TableId);
+        await RestaurantTestHelper.OpenTableAsync(staff, otherTable.Id);
+        using var guest = CreateAdditionalClient();
+        using var otherGuest = CreateAdditionalClient();
+        await AuthorizeGuestAsync(guest, table.AccessCode);
+        await AuthorizeGuestAsync(otherGuest, otherTable.AccessCode);
+        await using var staffHub = CreateHub(staff);
+        await using var guestHub = CreateHub(guest);
+        await using var otherHub = CreateHub(otherGuest);
+        var staffEvents = Observe(staffHub, nameof(IRestaurantClient.WaiterCallsChanged));
+        var guestEvents = Observe(guestHub, nameof(IRestaurantClient.WaiterCallsChanged));
+        var otherEvents = Observe(otherHub, nameof(IRestaurantClient.WaiterCallsChanged));
+        await ConnectAsync(staffHub);
+        await ConnectAsync(guestHub);
+        await ConnectAsync(otherHub);
+        using var created = await guest.PostAsJsonAsync("/api/guest/waiter-calls", new { reason = "Bill" });
+        var call = await ReadAsync<WaiterCallDto>(created);
+        Assert.Equal(call.SessionId, await NextAsync(staffEvents));
+        Assert.Equal(call.SessionId, await NextAsync(guestEvents));
+        using var ack = await staff.PostAsync($"/api/staff/waiter-calls/{call.SessionId}/{call.Id}/acknowledge", null);
+        Assert.Equal(HttpStatusCode.OK, ack.StatusCode);
+        Assert.Equal(call.SessionId, await NextAsync(staffEvents));
+        Assert.Equal(call.SessionId, await NextAsync(guestEvents));
+        await AssertNoNotificationAsync(otherEvents);
+    }
+
+    [Fact]
     public async Task OrderCreated_NotifiesAllStaffAndOnlyGuestsOfThatSession()
     {
         // Arrange

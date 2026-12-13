@@ -63,9 +63,7 @@
         <div class="alert alert-info" role="status">@Realtime.StaffNotice</div>
     }
     @if ((Realtime.GuestNotice is not null && Session.Guest is null && Realtime.GuestSessionEnded) ||
-         (Realtime.StaffNotice is not null && Session.Staff is null && Realtime.StaffSessionEnded) ||
-         (Session.Guest is not null && !Realtime.GuestConnected) ||
-         (Session.Staff is not null && !Realtime.StaffConnected))
+         (Realtime.StaffNotice is not null && Session.Staff is null && Realtime.StaffSessionEnded))
     {
         <div class="global-feedback">
             @if (Realtime.GuestNotice is not null && Session.Guest is null && Realtime.GuestSessionEnded)
@@ -76,13 +74,9 @@
             {
                 <div class="alert alert-warning" role="status">@Realtime.StaffNotice</div>
             }
-            @if ((Session.Guest is not null && !Realtime.GuestConnected) ||
-                 (Session.Staff is not null && !Realtime.StaffConnected))
-            {
-                <div class="alert alert-warning" role="status">A valós idejű kapcsolat helyreállítása folyamatban. Az adatok átmenetileg elavultak lehetnek.</div>
-            }
         </div>
     }
+    <RestaurantOrdering.Blazor.WebAssembly.Layout.WaiterCalls />
     @Body
 </main>
 

@@ -1,0 +1,35 @@
+<fieldset class="mb-2">
+    <legend class="h6">@AllergenTitle</legend>
+    <div class="d-flex flex-wrap gap-3">
+        @for (var index = 0; index < AllergenNames.Length; index++)
+        {
+            var bit = 1 << index;
+            <label class="small"><input type="checkbox" checked="@((Allergens & bit) != 0)" @onchange="e => ChangeAllergenAsync(bit, e)" /> @AllergenNames[index]</label>
+        }
+    </div>
+</fieldset>
+<fieldset class="mb-3">
+    <legend class="h6">@TagTitle</legend>
+    <div class="d-flex flex-wrap gap-3">
+        @for (var index = 0; index < TagNames.Length; index++)
+        {
+            var bit = 1 << index;
+            <label class="small"><input type="checkbox" checked="@((Tags & bit) != 0)" @onchange="e => ChangeTagAsync(bit, e)" /> @TagNames[index]</label>
+        }
+    </div>
+</fieldset>
+@code {
+    private static readonly string[] AllergenNames = ["Glutént tartalmazó gabonafélék", "Rákfélék", "Tojás", "Hal", "Földimogyoró", "Szója", "Tej", "Diófélék", "Zeller", "Mustár", "Szezámmag", "Kén-dioxid és szulfitok", "Csillagfürt", "Puhatestűek"];
+    private static readonly string[] TagNames = ["Vegetáriánus", "Vegán", "Csípős"];
+    [Parameter] public int Allergens { get; set; }
+    [Parameter] public EventCallback<int> AllergensChanged { get; set; }
+    [Parameter] public int Tags { get; set; }
+    [Parameter] public EventCallback<int> TagsChanged { get; set; }
+    [Parameter] public string AllergenTitle { get; set; } = "Allergének";
+    [Parameter] public string TagTitle { get; set; } = "Címkék";
+    private Task ChangeAllergenAsync(int bit, ChangeEventArgs args) => AllergensChanged.InvokeAsync(args.Value is true ? Allergens | bit : Allergens & ~bit);
+    private Task ChangeTagAsync(int bit, ChangeEventArgs args) => TagsChanged.InvokeAsync(args.Value is true ? Tags | bit : Tags & ~bit);
+    public static string DescribeAllergens(int mask) => Describe(mask, AllergenNames);
+    public static string DescribeTags(int mask) => Describe(mask, TagNames);
+    private static string Describe(int mask, string[] names) => string.Join(", ", names.Where((_, index) => (mask & (1 << index)) != 0));
+}

@@ -18,5 +18,9 @@ public class MenuItem
 
     public int Version { get; set; }
 
+    public int Allergens { get; set; }
+
+    public int Tags { get; set; }
+
     public bool IsDeleted { get; set; }
 }

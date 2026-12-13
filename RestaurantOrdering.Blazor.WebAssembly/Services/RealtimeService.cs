@@ -139,6 +139,10 @@ public sealed class RealtimeService(HttpClient httpClient, SessionState session,
                 _ = RefreshGuestOrdersAsync(guest.Token);
                 StateChanged?.Invoke();
             });
+            connection.On<int>(nameof(IRestaurantClient.WaiterCallsChanged), sessionId =>
+            {
+                if (session.Guest?.Token == guest.Token && sessionId == guest.SessionId) GuestChanged?.Invoke(RealtimeChange.WaiterCalls);
+            });
             connection.On(nameof(IRestaurantClient.MenuChanged), () =>
             {
                 if (session.Guest?.Token == guest.Token) GuestChanged?.Invoke(RealtimeChange.Menu);
@@ -206,6 +210,7 @@ public sealed class RealtimeService(HttpClient httpClient, SessionState session,
             var connection = CreateConnection(staff.Token);
             _staffConnection = connection;
             connection.On<int>(nameof(IRestaurantClient.OrdersChanged), _ => NotifyStaff(staff.Token, RealtimeChange.Orders));
+            connection.On<int>(nameof(IRestaurantClient.WaiterCallsChanged), _ => NotifyStaff(staff.Token, RealtimeChange.WaiterCalls));
             connection.On(nameof(IRestaurantClient.TablesChanged), () => NotifyStaff(staff.Token, RealtimeChange.Tables));
             connection.On(nameof(IRestaurantClient.MenuChanged), () => NotifyStaff(staff.Token, RealtimeChange.Menu));
             connection.Closed += _ =>
@@ -300,6 +305,7 @@ public sealed class RealtimeService(HttpClient httpClient, SessionState session,
             {
                 RealtimeChange.Orders => "A rendeléslista frissült.",
                 RealtimeChange.Tables => "Az asztallista frissült.",
+                RealtimeChange.WaiterCalls => "A pincérhívások frissültek.",
                 _ => "Az étlap frissült."
             };
             StaffChanged?.Invoke(change);

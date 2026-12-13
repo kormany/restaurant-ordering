@@ -13,6 +13,14 @@ public class TableSession
 
     public bool IsOpen { get; set; }
 
+    public Guid? WaiterCallId { get; set; }
+
+    public string? WaiterCallReason { get; set; }
+
+    public DateTime? WaiterCalledAt { get; set; }
+
+    public DateTime? WaiterAcknowledgedAt { get; set; }
+
     public int RestaurantTableId { get; set; }
 
     public RestaurantTable RestaurantTable { get; set; } = null!;
