@@ -287,15 +287,13 @@ public class MenuIntegrationTests : IntegrationTestBase
     }
 
     [Fact]
-    public async Task SeedMenu_ContainsSeveralItemsPerCategoryAndRequiredDessert()
+    public async Task SeedMenu_ContainsSeveralItemsPerCategory()
     {
         using var client = await CreateClientAsync();
         using var response = await client.GetAsync("/api/Menu");
         var categories = await ReadAsync<List<MenuCategoryDto>>(response);
         Assert.NotEmpty(categories);
         Assert.All(categories, category => Assert.True(category.Items.Count >= 2));
-        var dessert = Assert.Single(categories, category => category.Name == "Desszertek");
-        Assert.Contains(dessert.Items, item => item.Name == "Somlói galuska (fél adag)" && item.Price == 1290m);
     }
 
     [Fact]

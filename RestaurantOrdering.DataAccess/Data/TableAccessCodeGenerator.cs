@@ -7,7 +7,7 @@ public static class TableAccessCodeGenerator
 {
     public static async Task<string> GenerateAsync(ApplicationDbContext context)
     {
-        const string allowed = "ABCDEFGHIJKLMNOPRSTUVWXYZ012345689";
+        const string allowed = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
         string code;
 
         do

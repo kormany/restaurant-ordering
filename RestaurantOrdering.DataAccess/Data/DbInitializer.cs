@@ -129,9 +129,9 @@ public static class DbInitializer
             },
             new MenuItem
             {
-                Name = "Somlói galuska (fél adag)",
-                Description = "Hagyományos somlói galuska fél adagban.",
-                Price = 1290m,
+                Name = "Túrógombóc",
+                Description = "Túrógombóc tejföllel és porcukorral.",
+                Price = 1690m,
                 MenuCategoryId = categoryIds["Desszertek"]
             },
             new MenuItem

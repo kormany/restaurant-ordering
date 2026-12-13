@@ -236,7 +236,7 @@ public class TablesIntegrationTests : IntegrationTestBase
         var tables = await ReadAsync<List<RestaurantTableDto>>(response);
         var codes = tables.Select(table => table.AccessCode).ToList();
         Assert.Equal(codes.Count, codes.Distinct().Count());
-        Assert.All(codes, code => Assert.Matches("^[A-PR-Z0-689]{10}$", code));
+        Assert.All(codes, code => Assert.Matches("^[A-Z0-9]{10}$", code));
     }
 
     [Fact]
