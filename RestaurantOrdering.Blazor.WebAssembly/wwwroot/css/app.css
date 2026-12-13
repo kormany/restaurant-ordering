@@ -14,3 +14,7 @@ h4 { font-size: 1.05rem; }
 .form-panel { max-width: 32rem; }
 .loading { padding: 2rem; }
 #blazor-error-ui { display: none; position: fixed; bottom: 0; width: 100%; padding: 1rem; background: #fff3cd; z-index: 1000; }
+
+.quantity-button { min-width: 2rem; min-height: 2rem; }
+.quantity-value { min-width: 1.5rem; text-align: center; font-weight: 600; }
+.cart-item textarea { resize: vertical; }

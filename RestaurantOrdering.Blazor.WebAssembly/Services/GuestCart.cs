@@ -1,0 +1,97 @@
+using RestaurantOrdering.Shared.DTOs.Guest;
+
+namespace RestaurantOrdering.Blazor.WebAssembly.Services;
+
+public sealed class GuestCart
+{
+    public const int MaximumQuantity = 20;
+    private readonly List<CartItem> _items = [];
+
+    public IReadOnlyList<CartItem> Items => _items;
+    public decimal Total => _items.Sum(item => item.Price * item.Quantity);
+    public bool CanSubmit => _items.Count > 0 && _items.All(item => item.IsAvailable) && !IsSubmitting;
+    public bool IsSubmitting { get; internal set; }
+
+    public int QuantityOf(int menuItemId) => _items.Find(item => item.MenuItemId == menuItemId)?.Quantity ?? 0;
+
+    public void Add(MenuItemDto menuItem)
+    {
+        if (IsSubmitting || !menuItem.IsAvailable)
+            return;
+
+        var item = _items.Find(item => item.MenuItemId == menuItem.Id);
+        if (item is null)
+            _items.Add(new CartItem(menuItem));
+        else if (item.Quantity < MaximumQuantity && item.IsAvailable)
+            item.Quantity++;
+    }
+
+    public void ChangeQuantity(CartItem item, int change)
+    {
+        if (IsSubmitting || !_items.Contains(item))
+            return;
+
+        var quantity = item.Quantity + change;
+        if (quantity <= 0)
+            _items.Remove(item);
+        else if (quantity <= MaximumQuantity && (change < 0 || item.IsAvailable))
+            item.Quantity = quantity;
+    }
+
+    public void Remove(CartItem item)
+    {
+        if (!IsSubmitting)
+            _items.Remove(item);
+    }
+
+    public void Clear() => _items.Clear();
+
+    public bool UpdateMenu(IEnumerable<MenuCategoryDto> menu)
+    {
+        var availableItems = menu.SelectMany(category => category.Items).ToDictionary(item => item.Id);
+        var changed = false;
+        foreach (var item in _items)
+        {
+            var available = availableItems.TryGetValue(item.MenuItemId, out var menuItem) && menuItem.IsAvailable;
+            if (item.IsAvailable != available)
+                changed = true;
+            item.IsAvailable = available;
+            if (menuItem is not null)
+            {
+                if (item.Price != menuItem.Price || item.Name != menuItem.Name)
+                    changed = true;
+                item.Price = menuItem.Price;
+                item.Name = menuItem.Name;
+            }
+        }
+        return changed;
+    }
+
+    public CreateOrderRequest CreateRequest() => new()
+    {
+        Items = _items.Select(item => (CreateOrderItemRequest?)new CreateOrderItemRequest
+        {
+            MenuItemId = item.MenuItemId,
+            Quantity = item.Quantity,
+            Note = string.IsNullOrWhiteSpace(item.Note) ? null : item.Note.Trim()
+        }).ToList()
+    };
+}
+
+public sealed class CartItem
+{
+    internal CartItem(MenuItemDto item)
+    {
+        MenuItemId = item.Id;
+        Name = item.Name;
+        Price = item.Price;
+        IsAvailable = item.IsAvailable;
+    }
+
+    public int MenuItemId { get; }
+    public string Name { get; internal set; }
+    public decimal Price { get; internal set; }
+    public int Quantity { get; internal set; } = 1;
+    public string Note { get; set; } = string.Empty;
+    public bool IsAvailable { get; internal set; }
+}

@@ -9,43 +9,156 @@
 {
     <div class="alert alert-danger" role="alert">@_error</div>
 }
+@if (_success is not null)
+{
+    <div class="alert alert-success" role="status">@_success</div>
+}
 @if (Session.Guest is { } guest)
 {
     <section class="panel mb-4">
-        <h2>@guest.TableName</h2>
-        @if (_summary is not null)
-        {
-            <p>Aktuális fogyasztás: <strong>@_summary.TotalAmount.ToString("0") Ft</strong></p>
-        }
-        <button class="btn btn-outline-primary" @onclick="RefreshAsync" disabled="@_busy">Frissítés</button>
-        <button class="btn btn-outline-secondary" @onclick="Leave" disabled="@_busy">Kilépés az asztaltól</button>
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-3">
+            <div>
+                <h2 class="mb-1">@guest.TableName</h2>
+                <p class="mb-0 text-muted">Aktuális fogyasztás: <strong>@(_summary is null ? "–" : Money(_summary.TotalAmount))</strong></p>
+            </div>
+            <div class="d-flex flex-wrap gap-2">
+                <button class="btn btn-outline-primary" @onclick="RefreshAsync" disabled="@_busy">Frissítés</button>
+                <button class="btn btn-outline-secondary" @onclick="Leave" disabled="@(_busy || Cart.IsSubmitting)">Kilépés az asztaltól</button>
+            </div>
+        </div>
     </section>
-    <h2>Étlap</h2>
+    <div class="d-flex flex-wrap gap-2 mb-4" role="group" aria-label="Vendégfelület nézetei">
+        <button class="@ViewClass(false)" @onclick="ShowMenu" disabled="@_busy" aria-pressed="@(!_showOrders)">Étlap és kosár (@Cart.Items.Sum(item => item.Quantity))</button>
+        <button class="@ViewClass(true)" @onclick="ShowOrdersAsync" disabled="@_busy" aria-pressed="@_showOrders">Asztal rendelései</button>
+    </div>
     @if (_busy)
     {
-        <p role="status">Betöltés…</p>
+        <p role="status" class="text-muted">Feldolgozás folyamatban…</p>
     }
-    else if (_menu.Count == 0)
+    @if (_showOrders)
     {
-        <p>Jelenleg nincs megjeleníthető étel.</p>
-    }
-    @foreach (var category in _menu)
-    {
-        <section class="mb-4">
-            <h3>@category.Name</h3>
-            <div class="row g-3">
-                @foreach (var item in category.Items)
-                {
-                    <div class="col-md-6">
-                        <article class="panel h-100">
-                            <h4>@item.Name</h4>
-                            <p>@item.Description</p>
-                            <strong>@item.Price.ToString("0") Ft</strong>
-                        </article>
+        <section>
+            <h2>Az asztal rendelései</h2>
+            <p class="text-muted">Az aktuális munkamenet összes vendégének rendelései.</p>
+            @if (_orders.Count == 0 && !_busy)
+            {
+                <p>Még nincs leadott rendelés.</p>
+            }
+            @foreach (var order in _orders)
+            {
+                <article class="panel mb-3" @key="order.Id">
+                    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+                        <div>
+                            <h3 class="mb-1">#@order.Id rendelés</h3>
+                            <small class="text-muted">@order.CreatedAt.ToLocalTime().ToString("yyyy. MM. dd. HH:mm")</small>
+                        </div>
+                        <span class="badge @OrderStatusDisplay.CssClass(order.Status)">@OrderStatusDisplay.Label(order.Status)</span>
                     </div>
+                    @foreach (var item in order.Items)
+                    {
+                        <div class="border-bottom py-2 d-flex justify-content-between gap-3" @key="item.MenuItemId">
+                            <div>
+                                <span>@item.Quantity × @item.ItemName</span>
+                                @if (!string.IsNullOrWhiteSpace(item.Note))
+                                {
+                                    <small class="d-block text-muted">Megjegyzés: @item.Note</small>
+                                }
+                            </div>
+                            <span class="text-nowrap">@Money(item.Subtotal)</span>
+                        </div>
+                    }
+                    <div class="d-flex justify-content-between mt-3 fw-bold">
+                        <span>Rendelés végösszege</span><span>@Money(order.TotalAmount)</span>
+                    </div>
+                    @if (order.Status == "Rejected")
+                    {
+                        <div class="alert alert-warning mt-3 mb-0">Elutasítás oka: @order.RejectionReason. Ez a rendelés nem része a fizetendő összegnek.</div>
+                    }
+                </article>
+            }
+            @if (_summary is not null)
+            {
+                <div class="panel d-flex justify-content-between gap-2 fw-bold">
+                    <span>Fizetendő összesen</span><span>@Money(_summary.TotalAmount)</span>
+                </div>
+            }
+        </section>
+    }
+    else
+    {
+        <div class="row g-4 align-items-start">
+            <div class="col-lg-7">
+                <h2>Étlap</h2>
+                @if (!_menu.Any(category => category.Items.Count > 0) && !_busy)
+                {
+                    <p>Jelenleg nincs rendelhető étel.</p>
+                }
+                @foreach (var category in _menu.Where(category => category.Items.Count > 0))
+                {
+                    <section class="mb-4" @key="category.Id">
+                        <h3>@category.Name</h3>
+                        <div class="row g-3">
+                            @foreach (var item in category.Items)
+                            {
+                                <div class="col-sm-6" @key="item.Id">
+                                    <article class="panel h-100 d-flex flex-column">
+                                        <h4>@item.Name</h4>
+                                        <p class="text-muted flex-grow-1">@item.Description</p>
+                                        <div class="d-flex align-items-center justify-content-between gap-2 flex-wrap">
+                                            <strong>@Money(item.Price)</strong>
+                                            <button class="btn btn-primary btn-sm" @onclick="() => Cart.Add(item)" disabled="@(_busy || Cart.IsSubmitting || Cart.QuantityOf(item.Id) >= GuestCart.MaximumQuantity)">Kosárba</button>
+                                        </div>
+                                        @if (Cart.QuantityOf(item.Id) > 0)
+                                        {
+                                            <small class="text-muted mt-2">A kosárban: @Cart.QuantityOf(item.Id) adag</small>
+                                        }
+                                    </article>
+                                </div>
+                            }
+                        </div>
+                    </section>
                 }
             </div>
-        </section>
+            <aside class="col-lg-5">
+                <section class="panel">
+                    <h2>Kosár</h2>
+                    @if (Cart.Items.Count == 0)
+                    {
+                        <p class="text-muted mb-0">A kosarad üres. Válassz az étlapról.</p>
+                    }
+                    else
+                    {
+                        @foreach (var item in Cart.Items)
+                        {
+                            <div class="cart-item border-bottom py-3" @key="item.MenuItemId">
+                                <div class="d-flex justify-content-between gap-2">
+                                    <strong>@item.Name</strong>
+                                    <span class="text-nowrap">@Money(item.Price * item.Quantity)</span>
+                                </div>
+                                @if (!item.IsAvailable)
+                                {
+                                    <p class="text-danger small mb-1">Ez az étel már nem rendelhető. Távolítsd el a kosárból.</p>
+                                }
+                                <div class="d-flex flex-wrap align-items-center gap-2 my-2">
+                                    <button class="btn btn-outline-secondary btn-sm quantity-button" @onclick="() => Cart.ChangeQuantity(item, -1)" disabled="@(_busy || Cart.IsSubmitting)" aria-label="Mennyiség csökkentése">−</button>
+                                    <span class="quantity-value">@item.Quantity</span>
+                                    <button class="btn btn-outline-secondary btn-sm quantity-button" @onclick="() => Cart.ChangeQuantity(item, 1)" disabled="@(_busy || Cart.IsSubmitting || !item.IsAvailable || item.Quantity >= GuestCart.MaximumQuantity)" aria-label="Mennyiség növelése">+</button>
+                                    <small class="text-muted">@Money(item.Price) / adag</small>
+                                    <button class="btn btn-outline-danger btn-sm ms-auto" @onclick="() => Cart.Remove(item)" disabled="@(_busy || Cart.IsSubmitting)">Törlés</button>
+                                </div>
+                                <label class="form-label small" for="@($"note-{item.MenuItemId}")">Megjegyzés (opcionális)</label>
+                                <textarea id="@($"note-{item.MenuItemId}")" class="form-control form-control-sm" rows="2" maxlength="500" placeholder="Pl. hagyma nélkül" @bind="item.Note" @bind:event="oninput" disabled="@(_busy || Cart.IsSubmitting)"></textarea>
+                            </div>
+                        }
+                        <div class="d-flex justify-content-between fw-bold fs-5 my-3">
+                            <span>Kosár összesen</span><span>@Money(Cart.Total)</span>
+                        </div>
+                        <p class="small text-muted">A végleges árat a szerver állapítja meg. A leadott rendelés már nem módosítható.</p>
+                        <button class="btn btn-success w-100" @onclick="SubmitAsync" disabled="@(_busy || !Cart.CanSubmit || !_menuLoaded)">Rendelés leadása</button>
+                    }
+                </section>
+            </aside>
+        </div>
     }
 }
 else
@@ -64,9 +177,14 @@ else
 @code {
     private string _accessCode = string.Empty;
     private string? _error;
+    private string? _success;
     private bool _busy;
+    private bool _showOrders;
+    private bool _menuLoaded;
     private List<MenuCategoryDto> _menu = [];
+    private List<OrderResponseDto> _orders = [];
     private GuestSessionSummaryDto? _summary;
+    private GuestCart Cart => Session.Cart;
 
     protected override async Task OnInitializedAsync()
     {
@@ -79,6 +197,8 @@ else
         if (_busy) return;
         _busy = true;
         _error = null;
+        _success = null;
+        ResetView();
         try
         {
             await Authentication.JoinAsync(_accessCode);
@@ -99,6 +219,7 @@ else
         if (_busy) return;
         _busy = true;
         _error = null;
+        _success = null;
         try { await LoadAsync(); }
         catch (HttpRequestException exception) { _error = exception.Message; }
         finally { _busy = false; }
@@ -106,15 +227,101 @@ else
 
     private async Task LoadAsync()
     {
+        _menuLoaded = false;
+        var cart = Cart;
         _summary = await GuestApi.GetSessionSummaryAsync();
+        _orders = await GuestApi.GetOrdersAsync();
         _menu = await GuestApi.GetMenuAsync();
+        if (cart.UpdateMenu(_menu))
+            _error = "Az étlap megváltozott. Ellenőrizd a kosár tartalmát és árait.";
+        _menuLoaded = true;
+    }
+
+    private async Task SubmitAsync()
+    {
+        var cart = Cart;
+        if (_busy || !cart.CanSubmit || !_menuLoaded) return;
+        _busy = true;
+        cart.IsSubmitting = true;
+        _error = null;
+        _success = null;
+        try
+        {
+            var menu = await GuestApi.GetMenuAsync();
+            _menu = menu;
+            if (cart.UpdateMenu(menu))
+            {
+                _error = "Az étlap megváltozott. Ellenőrizd a kosarat, majd add le újra a rendelést.";
+                return;
+            }
+            if (!cart.Items.All(item => item.IsAvailable))
+            {
+                _error = "A kosárban már nem rendelhető étel szerepel.";
+                return;
+            }
+            if (!ReferenceEquals(cart, Cart) || Session.Guest is null)
+                return;
+
+            var order = await GuestApi.CreateOrderAsync(cart.CreateRequest());
+            cart.Clear();
+            _success = $"A(z) #{order.Id} rendelés leadva. Végösszeg: {Money(order.TotalAmount)}.";
+            _showOrders = true;
+            _orders.Add(order);
+            if (ReferenceEquals(cart, Cart))
+                await LoadAsync();
+        }
+        catch (HttpRequestException exception)
+        {
+            if (!ReferenceEquals(cart, Cart))
+            {
+                _error = exception.Message;
+                return;
+            }
+            if (_success is not null)
+                _error = "A rendelést leadtuk, de a lista frissítése nem sikerült. " + exception.Message;
+            else if (exception.StatusCode == HttpStatusCode.Conflict)
+            {
+                _error = "A rendelés nem adható le. Az étlap vagy az asztal állapota megváltozott.";
+                try { await LoadAsync(); }
+                catch (HttpRequestException refreshException) { _error = refreshException.Message; }
+            }
+            else if (exception.StatusCode is null || (int)exception.StatusCode.Value >= 500)
+                _error = "A rendelés eredménye nem biztos. Ellenőrizd az asztal rendeléseit, mielőtt újra leadnád. " + exception.Message;
+            else
+                _error = exception.Message;
+        }
+        finally
+        {
+            cart.IsSubmitting = false;
+            _busy = false;
+        }
+    }
+
+    private void ShowMenu() => _showOrders = false;
+
+    private async Task ShowOrdersAsync()
+    {
+        _showOrders = true;
+        await RefreshAsync();
     }
 
     private void Leave()
     {
         Authentication.LeaveTable();
-        _menu.Clear();
-        _summary = null;
+        ResetView();
         _error = null;
+        _success = null;
     }
+
+    private void ResetView()
+    {
+        _menu = [];
+        _orders = [];
+        _summary = null;
+        _menuLoaded = false;
+        _showOrders = false;
+    }
+
+    private string ViewClass(bool orders) => orders == _showOrders ? "btn btn-primary" : "btn btn-outline-primary";
+    private static string Money(decimal amount) => $"{amount:0} Ft";
 }

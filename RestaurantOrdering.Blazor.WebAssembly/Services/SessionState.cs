@@ -15,8 +15,18 @@ public class SessionState
     public StaffLoginResponse? Staff => _staff is not null && _staff.ExpiresAt > DateTime.UtcNow
         ? _staff : null;
 
-    public void SetGuest(GuestSessionJoinResponse guest) => _guest = guest;
+    public GuestCart Cart { get; private set; } = new();
+
+    public void SetGuest(GuestSessionJoinResponse guest)
+    {
+        Cart = new GuestCart();
+        _guest = guest;
+    }
     public void SetStaff(StaffLoginResponse staff) => _staff = staff;
-    public void LeaveTable() => _guest = null;
+    public void LeaveTable()
+    {
+        _guest = null;
+        Cart = new GuestCart();
+    }
     public void Logout() => _staff = null;
 }
