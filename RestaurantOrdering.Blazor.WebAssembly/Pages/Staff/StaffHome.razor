@@ -3,21 +3,28 @@
 @inject SessionState Session
 @inject StaffService StaffApi
 @inject RealtimeService Realtime
+@using Microsoft.JSInterop
+@inject IJSRuntime JS
 @implements IDisposable
 <PageTitle>Személyzeti felület</PageTitle>
 
 <h1>Személyzeti felület</h1>
-@if (_error is not null)
+@if (_error is not null || _refreshError is not null || _success is not null)
 {
-    <div class="alert alert-danger" role="alert">@_error</div>
-}
-@if (_refreshError is not null)
-{
-    <div class="alert alert-warning" role="status">Az adatok frissítése nem sikerült. Újrapróbálkozás folyamatban. @_refreshError</div>
-}
-@if (_success is not null)
-{
-    <div class="alert alert-success" role="status">@_success</div>
+    <div class="page-feedback">
+        @if (_error is not null)
+        {
+            <div class="alert alert-danger" role="alert">@_error</div>
+        }
+        @if (_refreshError is not null)
+        {
+            <div class="alert alert-warning" role="status">Az adatok frissítése nem sikerült. Újrapróbálkozás folyamatban. @_refreshError</div>
+        }
+        @if (_success is not null)
+        {
+            <div class="alert alert-success" role="status">@_success</div>
+        }
+    </div>
 }
 @if (Session.Staff is { } staff)
 {
@@ -200,16 +207,16 @@
     {
         <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
             <h2 class="mb-0">Étlapkezelés</h2>
-            <button type="button" class="btn btn-primary" @onclick="BeginCreateItem" disabled="@(ActionsDisabled || _menu.Count == 0)">Új tétel</button>
+            <button type="button" class="btn btn-primary" @onclick="BeginCreateItemAndFocus" disabled="@(ActionsDisabled || _menu.Count == 0)">Új tétel</button>
         </div>
         @if (_editItem is { } edit)
         {
-            <section class="panel mb-4">
+            <section id="menu-item-editor" class="panel mb-4">
                 <h3>@(edit.Id is null ? "Új tétel" : "Tétel szerkesztése")</h3>
                 <form @onsubmit="SaveItemAsync" @onsubmit:preventDefault>
                     <fieldset disabled="@_busy">
                         <label for="item-name" class="form-label">Név</label>
-                        <input id="item-name" class="form-control mb-3" @bind="edit.Name" @bind:event="oninput" maxlength="150" required />
+                        <input id="item-name" @ref="_editNameInput" class="form-control mb-3" @bind="edit.Name" @bind:event="oninput" maxlength="150" required />
                         <label for="item-description" class="form-label">Leírás</label>
                         <textarea id="item-description" class="form-control mb-3" @bind="edit.Description" @bind:event="oninput" rows="3" maxlength="1000"></textarea>
                         <div class="row">
@@ -265,7 +272,7 @@
                             }
                             else
                             {
-                                <button type="button" class="btn btn-sm btn-outline-primary" @onclick="() => BeginEditItem(category.Id, item)" disabled="@ActionsDisabled">Szerkesztés</button>
+                                <button type="button" class="btn btn-sm btn-outline-primary" @onclick="() => BeginEditItemAndFocus(category.Id, item)" disabled="@ActionsDisabled">Szerkesztés</button>
                                 <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => ToggleAvailabilityAsync(item)" disabled="@ActionsDisabled">@(item.IsAvailable ? "Elérhetetlenné tétel" : "Elérhetővé tétel")</button>
                                 <button type="button" class="btn btn-sm btn-outline-danger" @onclick="() => BeginDelete(item)" disabled="@ActionsDisabled">Törlés</button>
                             }
@@ -290,4 +297,29 @@ else
             </fieldset>
         </form>
     </section>
+}
+
+@code {
+    private ElementReference _editNameInput;
+    private bool _focusEditor;
+
+    private void BeginCreateItemAndFocus()
+    {
+        BeginCreateItem();
+        _focusEditor = _editItem is not null;
+    }
+
+    private void BeginEditItemAndFocus(int categoryId, MenuItemDto item)
+    {
+        BeginEditItem(categoryId, item);
+        _focusEditor = _editItem is not null;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!_focusEditor) return;
+        _focusEditor = false;
+        if (!_disposed && _editItem is not null && _loaded && _view == StaffView.Menu && Session.Staff is not null)
+            await JS.InvokeVoidAsync("restaurantOrdering.scrollToMenuEditor", _editNameInput);
+    }
 }

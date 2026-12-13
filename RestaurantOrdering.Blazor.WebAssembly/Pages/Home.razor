@@ -1,21 +1,73 @@
 @page "/"
+@inject SessionState Session
+@inject RealtimeService Realtime
+@implements IDisposable
 <PageTitle>Éttermi rendelés</PageTitle>
 
 <h1>Éttermi rendelés</h1>
-<p class="lead">Válaszd ki, hogyan szeretnéd használni az alkalmazást.</p>
-<div class="row g-3">
-    <div class="col-md-6">
-        <section class="panel h-100">
-            <h2>Vendégfelület</h2>
-            <p>Csatlakozz az asztalodhoz az asztalkód megadásával, és tekintsd meg az étlapot.</p>
-            <a class="btn btn-primary" href="guest">Csatlakozás</a>
-        </section>
+@if (Session.Guest is not null || Session.Staff is not null)
+{
+    <p class="lead">Üdvözlünk! Folytathatod a megkezdett munkamenetedet.</p>
+    <div class="row g-3">
+        @if (Session.Guest is { } guest)
+        {
+            <div class="col-md-6">
+                <section class="panel home-panel h-100">
+                    <span class="badge bg-success mb-2">Csatlakozva</span>
+                    <h2>@guest.TableName</h2>
+                    <p>Aktív vendégmunkamenet. Itt folytathatod a rendelést, vagy megtekintheted az asztal rendeléseit.</p>
+                    <a class="btn btn-primary" href="guest">Tovább az étlaphoz és a rendelésekhez</a>
+                </section>
+            </div>
+        }
+        @if (Session.Staff is { } staff)
+        {
+            <div class="col-md-6">
+                <section class="panel home-panel h-100">
+                    <span class="badge bg-success mb-2">Bejelentkezve</span>
+                    <h2>@staff.FullName</h2>
+                    <p>Aktív személyzeti munkamenet.</p>
+                    <a class="btn btn-primary" href="staff">Tovább a személyzeti felületre</a>
+                </section>
+            </div>
+        }
     </div>
-    <div class="col-md-6">
-        <section class="panel h-100">
-            <h2>Személyzeti felület</h2>
-            <p>Jelentkezz be a személyzeti fiókoddal.</p>
-            <a class="btn btn-outline-primary" href="staff">Bejelentkezés</a>
-        </section>
+}
+else
+{
+    <p class="lead">Válaszd ki, hogyan szeretnéd használni az alkalmazást.</p>
+    <div class="row g-3">
+        <div class="col-md-6">
+            <section class="panel home-panel h-100">
+                <h2>Vendégfelület</h2>
+                <p>Csatlakozz az asztalodhoz az asztalkód megadásával, és tekintsd meg az étlapot.</p>
+                <a class="btn btn-primary" href="guest">Csatlakozás</a>
+            </section>
+        </div>
+        <div class="col-md-6">
+            <section class="panel home-panel h-100">
+                <h2>Személyzeti felület</h2>
+                <p>Jelentkezz be a személyzeti fiókoddal.</p>
+                <a class="btn btn-outline-primary" href="staff">Bejelentkezés</a>
+            </section>
+        </div>
     </div>
-</div>
+}
+
+@code {
+    private bool _disposed;
+
+    protected override void OnInitialized() => Realtime.StateChanged += OnRealtimeStateChanged;
+
+    private void OnRealtimeStateChanged()
+    {
+        if (!_disposed)
+            _ = InvokeAsync(StateHasChanged);
+    }
+
+    public void Dispose()
+    {
+        _disposed = true;
+        Realtime.StateChanged -= OnRealtimeStateChanged;
+    }
+}

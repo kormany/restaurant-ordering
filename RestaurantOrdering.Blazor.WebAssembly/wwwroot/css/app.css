@@ -1,10 +1,15 @@
 body { background: #f7f8fa; color: #202a32; }
-.site-header { background: #243d35; color: white; }
+.site-header { background: linear-gradient(110deg, #164e63, #0f766e); color: white; box-shadow: 0 2px 8px rgba(15, 76, 80, .16); }
 .site-nav { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; padding-top: 1rem; padding-bottom: 1rem; }
 .site-header a { color: #fff; text-decoration: none; }
 .site-header .brand { font-size: 1.15rem; font-weight: 700; }
-.nav-links { display: flex; gap: 1rem; }
-.nav-links a.active { text-decoration: underline; text-underline-offset: .3em; }
+.nav-links { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.nav-links a { padding: .4rem .8rem; border-radius: .45rem; font-weight: 500; }
+.nav-links a:hover, .nav-links a.active { background: rgba(255, 255, 255, .16); }
+.site-header a:focus-visible { outline: 2px solid white; outline-offset: 3px; }
+.nav-links a.nav-session-status { display: inline-flex; align-items: center; gap: .5rem; background: rgba(0, 0, 0, .16); border: 1px solid rgba(255, 255, 255, .4); border-radius: 2rem; }
+.nav-links a.nav-session-status::before { content: ""; width: .5rem; height: .5rem; flex-shrink: 0; border-radius: 50%; background: #bbf7d0; }
+.nav-links a.nav-session-status:hover, .nav-links a.nav-session-status.active { background: rgba(0, 0, 0, .25); }
 .page-content { padding-top: 2rem; padding-bottom: 3rem; }
 h1 { margin-bottom: 1.25rem; font-size: 2rem; }
 h2 { font-size: 1.4rem; }
@@ -22,3 +27,36 @@ h4 { font-size: 1.05rem; }
 .staff-menu-item { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 1rem; padding: 1rem 0; border-top: 1px solid #e4e9e6; }
 .staff-menu-details { flex: 1 1 16rem; min-width: 0; }
 .staff-note { overflow-wrap: anywhere; white-space: pre-wrap; }
+
+/* Keep programmatic heading focus unobtrusive; retain keyboard focus on controls. */
+h1[tabindex="-1"]:focus { outline: none; }
+.home-panel:focus:not(:focus-visible),
+.home-panel .btn:focus:not(:focus-visible) { outline: none; box-shadow: none; }
+.home-panel .btn:focus-visible { outline: 2px solid #243d35; outline-offset: 3px; }
+
+/* Keep operation feedback visible independently of the document scroll position. */
+.page-feedback, .global-feedback {
+    position: fixed;
+    right: 1rem;
+    bottom: 1rem;
+    z-index: 30;
+    width: min(28rem, calc(100% - 2rem));
+    max-height: 30vh;
+    overflow-y: auto;
+    border-radius: .4rem;
+    box-shadow: 0 .25rem 1rem rgba(0, 0, 0, .12);
+}
+.page-feedback { z-index: 31; }
+.page-feedback .alert, .global-feedback .alert {
+    margin-bottom: .5rem;
+    overflow-wrap: anywhere;
+}
+.page-feedback .alert:last-child, .global-feedback .alert:last-child { margin-bottom: 0; }
+
+/* Keep simultaneous operation and connection messages from overlapping. */
+.page-content:has(.page-feedback) .global-feedback {
+    top: 1rem;
+    bottom: auto;
+}
+.page-content:has(.page-feedback, .global-feedback) { padding-bottom: calc(30vh + 2rem); }
+#menu-item-editor { scroll-margin-top: 1rem; }

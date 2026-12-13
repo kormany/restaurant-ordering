@@ -8,8 +8,19 @@
     <nav class="container site-nav" aria-label="Fő navigáció">
         <a class="brand" href="/">Éttermi rendelés</a>
         <div class="nav-links">
-            <NavLink href="guest">Vendégek</NavLink>
-            <NavLink href="staff">Személyzet</NavLink>
+            @if (Session.Guest is not null)
+            {
+                <NavLink href="guest" class="nav-session-status">Csatlakozva vendégként</NavLink>
+            }
+            else if (Session.Staff is not null)
+            {
+                <NavLink href="staff" class="nav-session-status">Bejelentkezve munkatársként</NavLink>
+            }
+            else
+            {
+                <NavLink href="guest">Vendégek</NavLink>
+                <NavLink href="staff">Személyzet</NavLink>
+            }
         </div>
     </nav>
 </header>
@@ -43,18 +54,34 @@
             </section>
         }
     }
-    @if (Realtime.GuestNotice is not null && (Session.Guest is not null || Realtime.GuestSessionEnded))
+    @if (Realtime.GuestNotice is not null && Session.Guest is not null)
     {
-        <div class="alert @(Session.Guest is null ? "alert-warning" : "alert-info")" role="status">@Realtime.GuestNotice</div>
+        <div class="alert alert-info" role="status">@Realtime.GuestNotice</div>
     }
-    @if (Realtime.StaffNotice is not null && (Session.Staff is not null || Realtime.StaffSessionEnded))
+    @if (Realtime.StaffNotice is not null && Session.Staff is not null)
     {
-        <div class="alert @(Session.Staff is null ? "alert-warning" : "alert-info")" role="status">@Realtime.StaffNotice</div>
+        <div class="alert alert-info" role="status">@Realtime.StaffNotice</div>
     }
-    @if ((Session.Guest is not null && !Realtime.GuestConnected) ||
+    @if ((Realtime.GuestNotice is not null && Session.Guest is null && Realtime.GuestSessionEnded) ||
+         (Realtime.StaffNotice is not null && Session.Staff is null && Realtime.StaffSessionEnded) ||
+         (Session.Guest is not null && !Realtime.GuestConnected) ||
          (Session.Staff is not null && !Realtime.StaffConnected))
     {
-        <div class="alert alert-warning" role="status">A valós idejű kapcsolat helyreállítása folyamatban. Az adatok átmenetileg elavultak lehetnek.</div>
+        <div class="global-feedback">
+            @if (Realtime.GuestNotice is not null && Session.Guest is null && Realtime.GuestSessionEnded)
+            {
+                <div class="alert alert-warning" role="status">@Realtime.GuestNotice</div>
+            }
+            @if (Realtime.StaffNotice is not null && Session.Staff is null && Realtime.StaffSessionEnded)
+            {
+                <div class="alert alert-warning" role="status">@Realtime.StaffNotice</div>
+            }
+            @if ((Session.Guest is not null && !Realtime.GuestConnected) ||
+                 (Session.Staff is not null && !Realtime.StaffConnected))
+            {
+                <div class="alert alert-warning" role="status">A valós idejű kapcsolat helyreállítása folyamatban. Az adatok átmenetileg elavultak lehetnek.</div>
+            }
+        </div>
     }
     @Body
 </main>

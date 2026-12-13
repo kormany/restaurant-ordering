@@ -8,17 +8,22 @@
 <PageTitle>Vendégfelület</PageTitle>
 
 <h1>Vendégfelület</h1>
-@if (_error is not null)
+@if (_error is not null || _refreshError is not null || _success is not null)
 {
-    <div class="alert alert-danger" role="alert">@_error</div>
-}
-@if (_refreshError is not null)
-{
-    <div class="alert alert-warning" role="status">Az adatok frissítése nem sikerült. Újrapróbálkozás folyamatban. @_refreshError</div>
-}
-@if (_success is not null)
-{
-    <div class="alert alert-success" role="status">@_success</div>
+    <div class="page-feedback">
+        @if (_error is not null)
+        {
+            <div class="alert alert-danger" role="alert">@_error</div>
+        }
+        @if (_refreshError is not null)
+        {
+            <div class="alert alert-warning" role="status">Az adatok frissítése nem sikerült. Újrapróbálkozás folyamatban. @_refreshError</div>
+        }
+        @if (_success is not null)
+        {
+            <div class="alert alert-success" role="status">@_success</div>
+        }
+    </div>
 }
 @if (Session.Guest is { } guest)
 {
