@@ -2,7 +2,8 @@
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
-using System.Text.Json;
+using RestaurantOrdering.Api.DTOs.Guest;
+using RestaurantOrdering.Api.DTOs.Staff;
 using Xunit;
 
 namespace RestaurantOrdering.Tests.TestInfrastructure;
@@ -20,37 +21,83 @@ public abstract class IntegrationTestBase
 
     protected async Task<HttpClient> CreateClientAsync()
     {
-        var client = Factory.CreateClient(new Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactoryClientOptions
+        await Factory.ResetDatabaseAsync();
+        return CreateAdditionalClient();
+    }
+
+    protected HttpClient CreateAdditionalClient() => Factory.CreateClient(
+        new Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactoryClientOptions
         {
-            BaseAddress = new Uri("https://localhost")
+            BaseAddress = new Uri("https://localhost"),
+            AllowAutoRedirect = false
         });
 
-        await Factory.ResetDatabaseAsync();
+    protected static async Task<T> ReadAsync<T>(HttpResponseMessage response)
+        where T : class
+    {
+        response.EnsureSuccessStatusCode();
+        var result = await response.Content.ReadFromJsonAsync<T>();
+        Assert.NotNull(result);
+        return result;
+    }
 
-        return client;
+    protected static async Task<T> GetAsync<T>(HttpClient client, string path)
+        where T : class
+    {
+        using var response = await client.GetAsync(path);
+        return await ReadAsync<T>(response);
+    }
+
+    protected static async Task<OrderResponseDto> SubmitOrderAsync(
+        HttpClient guest, int menuItemId, int quantity = 1, string? note = null)
+    {
+        using var response = await guest.PostAsJsonAsync("/api/guest/orders",
+            new { items = new[] { new { menuItemId, quantity, note } } });
+        Assert.Equal(System.Net.HttpStatusCode.Created, response.StatusCode);
+        return await ReadAsync<OrderResponseDto>(response);
+    }
+
+    protected static async Task SetStatusAsync(HttpClient staff, int id,
+        string status, string? rejectionReason = null)
+    {
+        using var response = await staff.PutAsJsonAsync($"/api/staff/orders/{id}/status",
+            new { status, rejectionReason });
+        Assert.Equal(System.Net.HttpStatusCode.OK, response.StatusCode);
+        var order = await ReadAsync<StaffOrderResponseDto>(response);
+        Assert.Equal(id, order.Id);
+        Assert.Equal(status, order.Status);
+    }
+
+    protected static async Task<List<MenuItemDto>> GetMenuItemsAsync(
+        HttpClient client, bool staff = false)
+    {
+        var categories = await GetAsync<List<MenuCategoryDto>>(client,
+            staff ? "/api/staff/menu" : "/api/Menu");
+        return categories.SelectMany(category => category.Items).ToList();
+    }
+
+    protected async Task<(int TableId, string AccessCode)> OpenFirstTableAsync(HttpClient staff)
+    {
+        await AuthorizeStaffAsync(staff);
+        var table = await RestaurantTestHelper.GetFirstTableAsync(staff);
+        await RestaurantTestHelper.OpenTableAsync(staff, table.TableId);
+        return table;
     }
 
     protected async Task<string> LoginAsStaffAsync(
-        HttpClient client)
+        HttpClient client, string email = "staff1@restaurant.local")
     {
         using var response = await client.PostAsJsonAsync(
             "/api/Auth/login",
             new
             {
-                email = "staff1@restaurant.local",
+                email,
                 password = "Restaurant123!"
             });
 
-        response.EnsureSuccessStatusCode();
-
-        using var json = JsonDocument.Parse(
-            await response.Content.ReadAsStringAsync());
-
-        var token = json.RootElement
-            .GetProperty("token")
-            .GetString();
-
-        return token!;
+        var login = await ReadAsync<StaffLoginResponse>(response);
+        Assert.False(string.IsNullOrWhiteSpace(login.Token));
+        return login.Token;
     }
 
     protected async Task AuthorizeStaffAsync(
@@ -74,17 +121,9 @@ public abstract class IntegrationTestBase
                 accessCode
             });
 
-        response.EnsureSuccessStatusCode();
-
-        using var json = JsonDocument.Parse(
-            await response.Content.ReadAsStringAsync());
-
-        var token = json.RootElement
-            .GetProperty("token")
-            .GetString();
-
+        var session = await ReadAsync<GuestSessionJoinResponse>(response);
+        Assert.False(string.IsNullOrWhiteSpace(session.Token));
         client.DefaultRequestHeaders.Authorization =
-            new AuthenticationHeaderValue(
-                "Bearer", token);
+            new AuthenticationHeaderValue("Bearer", session.Token);
     }
 }

@@ -1,4 +1,4 @@
-
+using RestaurantOrdering.Api.DTOs.Staff;
 using System.Net;
 using System.Net.Http.Json;
 using RestaurantOrdering.Tests.TestInfrastructure;
@@ -29,6 +29,14 @@ public class AuthIntegrationTests
             });
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var login = await ReadAsync<StaffLoginResponse>(response);
+        Assert.Equal("staff1@restaurant.local", login.Email);
+        Assert.False(string.IsNullOrWhiteSpace(login.FullName));
+        Assert.False(string.IsNullOrWhiteSpace(login.Token));
+        Assert.True(login.ExpiresAt > DateTime.UtcNow);
+        client.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", login.Token);
+        using var tables = await client.GetAsync("/api/Tables");
+        Assert.Equal(HttpStatusCode.OK, tables.StatusCode);
     }
 
     [Fact]
@@ -79,4 +87,24 @@ public class AuthIntegrationTests
             HttpStatusCode.Unauthorized,
             response.StatusCode);
     }
+
+    [Fact]
+    public async Task Login_SecondStaffAccount_CanAccessStaffEndpoint()
+    {
+        using var client = await CreateClientAsync();
+        var token = await LoginAsStaffAsync(client, "staff2@restaurant.local");
+        client.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
+        using var response = await client.GetAsync("/api/Tables");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task StaffEndpoint_WithInvalidToken_ReturnsUnauthorized()
+    {
+        using var client = await CreateClientAsync();
+        client.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", "invalid.token.value");
+        using var response = await client.GetAsync("/api/Tables");
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
 }

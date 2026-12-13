@@ -1,7 +1,7 @@
-
+using RestaurantOrdering.Api.DTOs.Guest;
+using RestaurantOrdering.Api.DTOs.Staff;
 using System.Net;
 using System.Net.Http.Json;
-using System.Text.Json;
 using RestaurantOrdering.Tests.TestInfrastructure;
 
 namespace RestaurantOrdering.Tests.IntegrationTests;
@@ -43,12 +43,7 @@ public class StaffOrdersIntegrationTests : IntegrationTestBase
                 }
             });
 
-        response.EnsureSuccessStatusCode();
-
-        using var json = JsonDocument.Parse(
-            await response.Content.ReadAsStringAsync());
-
-        return json.RootElement.GetProperty("id").GetInt32();
+        return (await ReadAsync<OrderResponseDto>(response)).Id;
     }
 
     [Fact]
@@ -68,12 +63,17 @@ public class StaffOrdersIntegrationTests : IntegrationTestBase
     {
         using var client = await CreateClientAsync();
 
-        await CreateGuestOrderAsync(client);
+        var id = await CreateGuestOrderAsync(client);
         await AuthorizeStaffAsync(client);
 
         using var response = await client.GetAsync("/api/staff/orders");
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var order = Assert.Single(await ReadAsync<List<StaffOrderResponseDto>>(response));
+        Assert.Equal(id, order.Id);
+        Assert.Equal("Submitted", order.Status);
+        Assert.Equal("Teszt megjegyzés", Assert.Single(order.Items).Note);
+        Assert.False(string.IsNullOrWhiteSpace(order.TableName));
     }
 
     [Fact]
@@ -81,13 +81,19 @@ public class StaffOrdersIntegrationTests : IntegrationTestBase
     {
         using var client = await CreateClientAsync();
 
-        await CreateGuestOrderAsync(client);
+        var acceptedId = await CreateGuestOrderAsync(client);
+        var itemId = await RestaurantTestHelper.GetFirstMenuItemIdAsync(client);
+        var submitted = await SubmitOrderAsync(client, itemId);
         await AuthorizeStaffAsync(client);
+        await SetStatusAsync(client, acceptedId, "Accepted");
 
         using var response = await client.GetAsync(
             "/api/staff/orders?status=Submitted");
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var order = Assert.Single(await ReadAsync<List<StaffOrderResponseDto>>(response));
+        Assert.Equal(submitted.Id, order.Id);
+        Assert.Equal("Submitted", order.Status);
     }
 
     [Fact]
@@ -107,6 +113,9 @@ public class StaffOrdersIntegrationTests : IntegrationTestBase
             });
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var order = Assert.Single(await GetAsync<List<StaffOrderResponseDto>>(client, "/api/staff/orders"));
+        Assert.Equal(orderId, order.Id);
+        Assert.Equal("Accepted", order.Status);
     }
 
     [Fact]
@@ -128,6 +137,9 @@ public class StaffOrdersIntegrationTests : IntegrationTestBase
             new { status = "Prepared" });
 
         Assert.Equal(HttpStatusCode.OK, prepared.StatusCode);
+        var order = Assert.Single(await GetAsync<List<StaffOrderResponseDto>>(client, "/api/staff/orders"));
+        Assert.Equal(orderId, order.Id);
+        Assert.Equal("Prepared", order.Status);
     }
 
     [Fact]
@@ -138,19 +150,17 @@ public class StaffOrdersIntegrationTests : IntegrationTestBase
         var orderId = await CreateGuestOrderAsync(client);
         await AuthorizeStaffAsync(client);
 
-        await client.PutAsJsonAsync(
-            $"/api/staff/orders/{orderId}/status",
-            new { status = "Accepted" });
-
-        await client.PutAsJsonAsync(
-            $"/api/staff/orders/{orderId}/status",
-            new { status = "Prepared" });
+        await SetStatusAsync(client, orderId, "Accepted");
+        await SetStatusAsync(client, orderId, "Prepared");
 
         using var response = await client.PutAsJsonAsync(
             $"/api/staff/orders/{orderId}/status",
             new { status = "Served" });
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var order = Assert.Single(await GetAsync<List<StaffOrderResponseDto>>(client, "/api/staff/orders"));
+        Assert.Equal(orderId, order.Id);
+        Assert.Equal("Served", order.Status);
     }
 
     [Fact]
@@ -170,6 +180,9 @@ public class StaffOrdersIntegrationTests : IntegrationTestBase
             });
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var order = Assert.Single(await GetAsync<List<StaffOrderResponseDto>>(client, "/api/staff/orders"));
+        Assert.Equal(orderId, order.Id);
+        Assert.Equal("Rejected", order.Status);
     }
 
     [Fact]
@@ -241,4 +254,53 @@ public class StaffOrdersIntegrationTests : IntegrationTestBase
             HttpStatusCode.BadRequest,
             response.StatusCode);
     }
+
+    [Fact]
+    public async Task ParallelAcceptAndReject_OnlyOneSucceeds()
+    {
+        using var staff = await CreateClientAsync();
+        var table = await OpenFirstTableAsync(staff);
+        using var guest = CreateAdditionalClient();
+        await AuthorizeGuestAsync(guest, table.AccessCode);
+        var itemId = await RestaurantTestHelper.GetFirstMenuItemIdAsync(guest);
+        using var created = await guest.PostAsJsonAsync("/api/guest/orders", new { items = new[] { new { menuItemId = itemId, quantity = 1 } } });
+        var id = (await ReadAsync<OrderResponseDto>(created)).Id;
+        using var otherStaff = CreateAdditionalClient();
+        await AuthorizeStaffAsync(otherStaff);
+        var start = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var acceptTask = Task.Run(async () =>
+        {
+            await start.Task;
+            return await staff.PutAsJsonAsync($"/api/staff/orders/{id}/status", new { status = "Accepted" });
+        });
+        var rejectTask = Task.Run(async () =>
+        {
+            await start.Task;
+            return await otherStaff.PutAsJsonAsync($"/api/staff/orders/{id}/status", new { status = "Rejected", rejectionReason = "Teszt" });
+        });
+        start.SetResult(true);
+        await Task.WhenAll(acceptTask, rejectTask);
+        using var accept = await acceptTask;
+        using var reject = await rejectTask;
+        Assert.True((accept.StatusCode == HttpStatusCode.OK && reject.StatusCode == HttpStatusCode.Conflict) ||
+            (reject.StatusCode == HttpStatusCode.OK && accept.StatusCode == HttpStatusCode.Conflict));
+        var persisted = Assert.Single(await GetAsync<List<StaffOrderResponseDto>>(staff, "/api/staff/orders"));
+        Assert.Equal(id, persisted.Id);
+        Assert.Equal(accept.StatusCode == HttpStatusCode.OK ? "Accepted" : "Rejected", persisted.Status);
+    }
+
+    [Fact]
+    public async Task UpdateOrderStatus_BackwardTransition_ReturnsConflict()
+    {
+        using var staff = await CreateClientAsync();
+        var id = await CreateGuestOrderAsync(staff);
+        await AuthorizeStaffAsync(staff);
+        await SetStatusAsync(staff, id, "Accepted");
+        await SetStatusAsync(staff, id, "Prepared");
+        using var response = await staff.PutAsJsonAsync($"/api/staff/orders/{id}/status", new { status = "Accepted" });
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        var order = Assert.Single(await GetAsync<List<StaffOrderResponseDto>>(staff, "/api/staff/orders"));
+        Assert.Equal("Prepared", order.Status);
+    }
+
 }

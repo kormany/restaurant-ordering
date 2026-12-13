@@ -1,7 +1,6 @@
-
+using RestaurantOrdering.Api.DTOs.Guest;
 using System.Net;
 using System.Net.Http.Json;
-using System.Text.Json;
 using RestaurantOrdering.Tests.TestInfrastructure;
 
 namespace RestaurantOrdering.Tests.IntegrationTests;
@@ -29,16 +28,18 @@ public class MenuIntegrationTests : IntegrationTestBase
         using var client = await CreateClientAsync();
 
         using var response = await client.GetAsync("/api/Menu");
-        response.EnsureSuccessStatusCode();
-
-        using var json = JsonDocument.Parse(
-            await response.Content.ReadAsStringAsync());
-
-        Assert.Equal(
-            JsonValueKind.Array,
-            json.RootElement.ValueKind);
-
-        Assert.NotEmpty(json.RootElement.EnumerateArray());
+        var categories = await ReadAsync<List<MenuCategoryDto>>(response);
+        Assert.NotEmpty(categories);
+        Assert.All(categories, category =>
+        {
+            Assert.False(string.IsNullOrWhiteSpace(category.Name));
+            Assert.All(category.Items, item =>
+            {
+                Assert.True(item.Price > 0);
+                Assert.True(item.IsAvailable);
+                Assert.False(string.IsNullOrWhiteSpace(item.Name));
+            });
+        });
     }
 
     [Fact]
@@ -78,6 +79,13 @@ public class MenuIntegrationTests : IntegrationTestBase
             });
 
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var created = await ReadAsync<MenuItemDto>(response);
+        var items = await GetMenuItemsAsync(client);
+        var item = Assert.Single(items, item => item.Id == created.Id);
+        Assert.Equal("Teszt étel", item.Name);
+        Assert.Equal("Integrációs teszt", item.Description);
+        Assert.Equal(1500m, item.Price);
+        Assert.True(item.IsAvailable);
     }
 
     [Fact]
@@ -138,12 +146,7 @@ public class MenuIntegrationTests : IntegrationTestBase
                 menuCategoryId = 1
             });
 
-        createResponse.EnsureSuccessStatusCode();
-
-        using var json = JsonDocument.Parse(
-            await createResponse.Content.ReadAsStringAsync());
-
-        var id = json.RootElement.GetProperty("id").GetInt32();
+        var id = (await ReadAsync<MenuItemDto>(createResponse)).Id;
 
         using var response = await client.PutAsJsonAsync(
             $"/api/staff/menu/{id}",
@@ -157,6 +160,11 @@ public class MenuIntegrationTests : IntegrationTestBase
             });
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var item = Assert.Single(await GetMenuItemsAsync(client), item => item.Id == id);
+        Assert.Equal("Módosított étel", item.Name);
+        Assert.Equal("Új leírás", item.Description);
+        Assert.Equal(2000m, item.Price);
+        Assert.True(item.IsAvailable);
     }
 
     [Fact]
@@ -175,18 +183,19 @@ public class MenuIntegrationTests : IntegrationTestBase
                 menuCategoryId = 1
             });
 
-        createResponse.EnsureSuccessStatusCode();
-
-        using var json = JsonDocument.Parse(
-            await createResponse.Content.ReadAsStringAsync());
-
-        var id = json.RootElement.GetProperty("id").GetInt32();
+        var id = (await ReadAsync<MenuItemDto>(createResponse)).Id;
 
         using var response = await client.PatchAsJsonAsync(
             $"/api/staff/menu/{id}/availability",
             new { isAvailable = false });
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var item = Assert.Single(await GetMenuItemsAsync(client, staff: true), item => item.Id == id);
+        Assert.False(item.IsAvailable);
+        Assert.DoesNotContain(await GetMenuItemsAsync(client), item => item.Id == id);
+        using var restored = await client.PatchAsJsonAsync($"/api/staff/menu/{id}/availability", new { isAvailable = true });
+        restored.EnsureSuccessStatusCode();
+        Assert.Contains(await GetMenuItemsAsync(client), item => item.Id == id && item.IsAvailable);
     }
 
     [Fact]
@@ -205,12 +214,7 @@ public class MenuIntegrationTests : IntegrationTestBase
                 menuCategoryId = 1
             });
 
-        createResponse.EnsureSuccessStatusCode();
-
-        using var json = JsonDocument.Parse(
-            await createResponse.Content.ReadAsStringAsync());
-
-        var id = json.RootElement.GetProperty("id").GetInt32();
+        var id = (await ReadAsync<MenuItemDto>(createResponse)).Id;
 
         using var response = await client.DeleteAsync(
             $"/api/staff/menu/{id}");
@@ -218,8 +222,9 @@ public class MenuIntegrationTests : IntegrationTestBase
         Assert.Equal(
             HttpStatusCode.NoContent,
             response.StatusCode);
+        Assert.DoesNotContain(await GetMenuItemsAsync(client, staff: true), item => item.Id == id);
+        Assert.DoesNotContain(await GetMenuItemsAsync(client), item => item.Id == id);
     }
-
 
     [Fact]
     public async Task GuestMenu_DoesNotContainUnavailableItem()
@@ -237,13 +242,7 @@ public class MenuIntegrationTests : IntegrationTestBase
                 menuCategoryId = 1
             });
 
-        createResponse.EnsureSuccessStatusCode();
-
-        using var createdJson = JsonDocument.Parse(
-            await createResponse.Content.ReadAsStringAsync());
-
-        var id = createdJson.RootElement
-            .GetProperty("id").GetInt32();
+        var id = (await ReadAsync<MenuItemDto>(createResponse)).Id;
 
         using var availabilityResponse = await client.PatchAsJsonAsync(
             $"/api/staff/menu/{id}/availability",
@@ -254,9 +253,47 @@ public class MenuIntegrationTests : IntegrationTestBase
         using var menuResponse = await client.GetAsync("/api/Menu");
         menuResponse.EnsureSuccessStatusCode();
 
-        var menu = await menuResponse.Content.ReadAsStringAsync();
+        var menu = await ReadAsync<List<MenuCategoryDto>>(menuResponse);
+        Assert.DoesNotContain(menu.SelectMany(category => category.Items), item => item.Id == id);
+    }
 
-        Assert.DoesNotContain(
-            "Nem elérhető tesztétel", menu);
+    [Fact]
+    public async Task StaffMenu_IncludesUnavailableButNotDeletedItems()
+    {
+        using var client = await CreateClientAsync();
+        await AuthorizeStaffAsync(client);
+        var id = await RestaurantTestHelper.GetFirstMenuItemIdAsync(client);
+        using var unavailable = await client.PatchAsJsonAsync($"/api/staff/menu/{id}/availability", new { isAvailable = false });
+        unavailable.EnsureSuccessStatusCode();
+        using var staff = await client.GetAsync("/api/staff/menu");
+        using var guest = await client.GetAsync("/api/Menu");
+        Assert.Contains(id, (await ReadAsync<List<MenuCategoryDto>>(staff)).SelectMany(category => category.Items).Select(item => item.Id));
+        Assert.DoesNotContain(id, (await ReadAsync<List<MenuCategoryDto>>(guest)).SelectMany(category => category.Items).Select(item => item.Id));
+        using var deleted = await client.DeleteAsync($"/api/staff/menu/{id}");
+        deleted.EnsureSuccessStatusCode();
+        using var after = await client.GetAsync("/api/staff/menu");
+        Assert.DoesNotContain(id, (await ReadAsync<List<MenuCategoryDto>>(after)).SelectMany(category => category.Items).Select(item => item.Id));
+    }
+
+    [Fact]
+    public async Task StaffMenu_GuestCannotAccess()
+    {
+        using var client = await CreateClientAsync();
+        var table = await OpenFirstTableAsync(client);
+        await AuthorizeGuestAsync(client, table.AccessCode);
+        using var response = await client.GetAsync("/api/staff/menu");
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task SeedMenu_ContainsSeveralItemsPerCategoryAndRequiredDessert()
+    {
+        using var client = await CreateClientAsync();
+        using var response = await client.GetAsync("/api/Menu");
+        var categories = await ReadAsync<List<MenuCategoryDto>>(response);
+        Assert.NotEmpty(categories);
+        Assert.All(categories, category => Assert.True(category.Items.Count >= 2));
+        var dessert = Assert.Single(categories, category => category.Name == "Desszertek");
+        Assert.Contains(dessert.Items, item => item.Name == "Somlói galuska (fél adag)" && item.Price == 1290m);
     }
 }
