@@ -1,3 +1,4 @@
+using RestaurantOrdering.Api.Hubs;
 
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Builder;
@@ -52,6 +53,8 @@ public class Program
         builder.Services.AddScoped<IAuthService, AuthService>();
         builder.Services.AddScoped<IGuestSessionService, GuestSessionService>();
         builder.Services.AddScoped<IOrderService, OrderService>();
+        builder.Services.AddSignalR();
+        builder.Services.AddSingleton<RestaurantNotifications>();
         builder.Services.AddControllers().ConfigureApiBehaviorOptions(options =>
         {
             options.InvalidModelStateResponseFactory = context =>
@@ -108,6 +111,18 @@ public class Program
                 var jwtKey = builder.Configuration["Jwt:Key"]
                     ?? throw new InvalidOperationException("JWT key is not configured.");
 
+                options.Events = new JwtBearerEvents
+                {
+                    OnMessageReceived = context =>
+                    {
+                        // Browser WebSocket and SSE clients send the token in the query string.
+                        if (context.Request.Path.StartsWithSegments("/hubs/restaurant") &&
+                            context.Request.Query.TryGetValue("access_token", out var token))
+                            context.Token = token.ToString();
+                        return Task.CompletedTask;
+                    }
+                };
+
                 options.TokenValidationParameters = new TokenValidationParameters
                 {
                     ValidateIssuer = true,
@@ -130,7 +145,7 @@ public class Program
         var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins")
             .Get<string[]>() ?? [];
         builder.Services.AddCors(options => options.AddDefaultPolicy(policy =>
-            policy.WithOrigins(allowedOrigins).AllowAnyHeader().AllowAnyMethod()));
+            policy.WithOrigins(allowedOrigins).AllowAnyHeader().AllowAnyMethod().AllowCredentials()));
 
         var app = builder.Build();
 
@@ -160,6 +175,8 @@ public class Program
         app.UseAuthorization();
 
         app.MapControllers();
+        app.MapHub<RestaurantHub>("/hubs/restaurant", options =>
+            options.CloseOnAuthenticationExpiration = true);
 
         await app.RunAsync();
     }

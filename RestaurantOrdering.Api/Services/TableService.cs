@@ -1,3 +1,4 @@
+using RestaurantOrdering.Api.Hubs;
 
 using Microsoft.EntityFrameworkCore;
 using RestaurantOrdering.Shared.DTOs.Staff;
@@ -16,13 +17,15 @@ namespace RestaurantOrdering.Api.Services;
 public class TableService : ITableService
 {
     private readonly ApplicationDbContext _context;
+    private readonly RestaurantNotifications _notifications;
 
     /// <summary>
     /// Constructor
     /// </summary>
-    public TableService(ApplicationDbContext context)
+    public TableService(ApplicationDbContext context, RestaurantNotifications notifications)
     {
         _context = context;
+        _notifications = notifications;
     }
 
     /// <inheritdoc />
@@ -89,6 +92,7 @@ public class TableService : ITableService
 
         await _context.SaveChangesAsync();
         await transaction.CommitAsync();
+        await _notifications.TablesChangedAsync();
 
         return new RestaurantTableDto
         {
@@ -139,6 +143,8 @@ public class TableService : ITableService
             throw new InvalidOperationException(
                 "Could not open the table session.");
         }
+
+        await _notifications.TablesChangedAsync();
 
         return new TableSessionResponse
         {
@@ -192,6 +198,7 @@ public class TableService : ITableService
 
         await _context.SaveChangesAsync();
         await transaction.CommitAsync();
+        await _notifications.SessionClosedAsync(session.Id);
 
         return true;
     }

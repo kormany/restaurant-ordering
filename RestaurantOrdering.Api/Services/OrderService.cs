@@ -1,3 +1,4 @@
+using RestaurantOrdering.Api.Hubs;
 using Microsoft.EntityFrameworkCore;
 using RestaurantOrdering.Shared.DTOs.Guest;
 using RestaurantOrdering.Shared.DTOs.Staff;
@@ -17,13 +18,15 @@ namespace RestaurantOrdering.Api.Services;
 public class OrderService : IOrderService
 {
     private readonly ApplicationDbContext _context;
+    private readonly RestaurantNotifications _notifications;
 
     /// <summary>
     /// Constructor
     /// </summary>
-    public OrderService(ApplicationDbContext context)
+    public OrderService(ApplicationDbContext context, RestaurantNotifications notifications)
     {
         _context = context;
+        _notifications = notifications;
     }
 
     /// <inheritdoc />
@@ -114,6 +117,7 @@ public class OrderService : IOrderService
 
         await _context.SaveChangesAsync();
         await transaction.CommitAsync();
+        await _notifications.OrdersChangedAsync(sessionId);
 
         return new OrderResponseDto
         {
@@ -318,6 +322,7 @@ public class OrderService : IOrderService
 
         await _context.SaveChangesAsync();
         await transaction.CommitAsync();
+        await _notifications.OrdersChangedAsync(order.TableSessionId);
 
         return new StaffOrderResponseDto
         {

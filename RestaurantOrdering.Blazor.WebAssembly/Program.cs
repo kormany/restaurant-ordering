@@ -19,5 +19,6 @@ builder.Services.AddScoped<SessionState>();
 builder.Services.AddScoped<AuthenticationService>();
 builder.Services.AddScoped<GuestService>();
 builder.Services.AddScoped<StaffService>();
+builder.Services.AddScoped<RealtimeService>();
 
 await builder.Build().RunAsync();

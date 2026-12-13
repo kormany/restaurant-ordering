@@ -2,6 +2,8 @@
 @inject AuthenticationService Authentication
 @inject SessionState Session
 @inject GuestService GuestApi
+@inject RealtimeService Realtime
+@implements IDisposable
 <PageTitle>Vendégfelület</PageTitle>
 
 <h1>Vendégfelület</h1>
@@ -34,6 +36,23 @@
     @if (_busy)
     {
         <p role="status" class="text-muted">Feldolgozás folyamatban…</p>
+    }
+    @if (!_showOrders && _orders.Count > 0)
+    {
+        <section class="panel mb-3" aria-label="Rendelések aktuális állapota" aria-live="polite">
+            <h3 class="h6">Rendelések aktuális állapota</h3>
+            @foreach (var order in _orders)
+            {
+                <div class="d-flex align-items-center gap-2 flex-wrap mb-1" @key="order.Id">
+                    <span>#@order.Id</span>
+                    <span class="badge @OrderStatusDisplay.CssClass(order.Status)">@OrderStatusDisplay.Label(order.Status)</span>
+                    @if (order.Status == "Rejected")
+                    {
+                        <small class="text-danger">@order.RejectionReason</small>
+                    }
+                </div>
+            }
+        </section>
     }
     @if (_showOrders)
     {
@@ -179,6 +198,8 @@ else
     private string? _error;
     private string? _success;
     private bool _busy;
+    private bool _refreshPending;
+    private bool _disposed;
     private bool _showOrders;
     private bool _menuLoaded;
     private List<MenuCategoryDto> _menu = [];
@@ -188,6 +209,7 @@ else
 
     protected override async Task OnInitializedAsync()
     {
+        Realtime.GuestChanged += OnGuestChanged;
         if (Session.Guest is not null)
             await RefreshAsync();
     }
@@ -211,7 +233,7 @@ else
                 ? "Az asztalkód érvénytelen, vagy az asztal nincs megnyitva."
                 : exception.Message;
         }
-        finally { _busy = false; }
+        finally { _busy = false; await RefreshFromSignalRAsync(); }
     }
 
     private async Task RefreshAsync()
@@ -222,7 +244,7 @@ else
         _success = null;
         try { await LoadAsync(); }
         catch (HttpRequestException exception) { _error = exception.Message; }
-        finally { _busy = false; }
+        finally { _busy = false; await RefreshFromSignalRAsync(); }
     }
 
     private async Task LoadAsync()
@@ -294,7 +316,56 @@ else
         {
             cart.IsSubmitting = false;
             _busy = false;
+            await RefreshFromSignalRAsync();
         }
+    }
+
+    private void OnGuestChanged()
+    {
+        if (_disposed) return;
+        _ = InvokeAsync(async () =>
+        {
+            _refreshPending = true;
+            await RefreshFromSignalRAsync();
+            if (!_disposed) StateHasChanged();
+        });
+    }
+
+    private async Task RefreshFromSignalRAsync()
+    {
+        if (_busy || _disposed || !_refreshPending) return;
+        _busy = true;
+        try
+        {
+            while (_refreshPending && !_disposed)
+            {
+                _refreshPending = false;
+                if (Session.Guest is null)
+                {
+                    ResetView();
+                    _success = null;
+                    _error = null;
+                    break;
+                }
+                try
+                {
+                    _summary = await GuestApi.GetSessionSummaryAsync();
+                    _orders = await GuestApi.GetOrdersAsync();
+                }
+                catch (HttpRequestException exception)
+                {
+                    _error = exception.Message;
+                    if (Session.Guest is null) ResetView();
+                }
+            }
+        }
+        finally { _busy = false; }
+    }
+
+    public void Dispose()
+    {
+        _disposed = true;
+        Realtime.GuestChanged -= OnGuestChanged;
     }
 
     private void ShowMenu() => _showOrders = false;

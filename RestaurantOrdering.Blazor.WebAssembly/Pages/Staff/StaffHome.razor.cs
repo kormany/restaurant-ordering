@@ -15,6 +15,8 @@ public partial class StaffHome
     private string? _error;
     private string? _success;
     private bool _busy;
+    private bool _refreshPending;
+    private bool _disposed;
     private bool _loaded;
     private string _statusFilter = string.Empty;
     private List<StaffOrderResponseDto> _orders = [];
@@ -29,6 +31,7 @@ public partial class StaffHome
 
     protected override async Task OnInitializedAsync()
     {
+        Realtime.StaffChanged += OnStaffChanged;
         if (Session.Staff is not null)
             await RefreshAsync();
     }
@@ -156,7 +159,56 @@ public partial class StaffHome
                     _loaded = false;
             }
         }
+        finally { _busy = false; await RefreshFromSignalRAsync(); }
+    }
+
+    private void OnStaffChanged()
+    {
+        if (_disposed) return;
+        _ = InvokeAsync(async () =>
+        {
+            _refreshPending = true;
+            await RefreshFromSignalRAsync();
+            if (!_disposed) StateHasChanged();
+        });
+    }
+
+    private async Task RefreshFromSignalRAsync()
+    {
+        if (_busy || _disposed || !_refreshPending) return;
+        _busy = true;
+        try
+        {
+            while (_refreshPending && !_disposed)
+            {
+                _refreshPending = false;
+                if (Session.Staff is null)
+                {
+                    ResetView();
+                    break;
+                }
+                // Keep menu edits intact when an unrelated order or table changes.
+                if (_view == StaffView.Menu) continue;
+                try
+                {
+                    await LoadAsync();
+                    if (_rejectOrderId is { } id && !_orders.Any(order => order.Id == id && order.Status == "Submitted"))
+                        CancelRejection();
+                }
+                catch (HttpRequestException exception)
+                {
+                    _error = exception.Message;
+                    if (Session.Staff is null) ResetView();
+                }
+            }
+        }
         finally { _busy = false; }
+    }
+
+    public void Dispose()
+    {
+        _disposed = true;
+        Realtime.StaffChanged -= OnStaffChanged;
     }
 
     private Task ChangeStatusAsync(int id, string status, string? reason = null)

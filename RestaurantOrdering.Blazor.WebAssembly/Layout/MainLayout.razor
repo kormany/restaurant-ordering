@@ -1,4 +1,7 @@
 @inherits LayoutComponentBase
+@implements IAsyncDisposable
+@inject RealtimeService Realtime
+@inject SessionState Session
 
 <header class="site-header">
     <nav class="container site-nav" aria-label="Fő navigáció">
@@ -10,5 +13,53 @@
     </nav>
 </header>
 <main class="container page-content">
+    @if (Realtime.GuestNotice is not null && (Session.Guest is not null || Realtime.GuestSessionEnded))
+    {
+        <div class="alert @(Session.Guest is null ? "alert-warning" : "alert-info")" role="status">@Realtime.GuestNotice</div>
+    }
+    @if (Session.Staff is not null && Realtime.StaffNotice is not null)
+    {
+        <div class="alert alert-info" role="status">@Realtime.StaffNotice</div>
+    }
+    @if ((Session.Guest is not null && !Realtime.GuestConnected) ||
+         (Session.Staff is not null && !Realtime.StaffConnected))
+    {
+        <div class="alert alert-warning" role="status">A valós idejű kapcsolat helyreállítása folyamatban. Az adatok átmenetileg elavultak lehetnek.</div>
+    }
     @Body
 </main>
+
+@code {
+    private readonly CancellationTokenSource _stop = new();
+    private Task? _connectionLoop;
+    private bool _disposed;
+
+    protected override void OnInitialized()
+    {
+        Realtime.StateChanged += OnRealtimeStateChanged;
+        _connectionLoop = RunConnectionLoopAsync();
+    }
+
+    private async Task RunConnectionLoopAsync()
+    {
+        try { await Realtime.RunAsync(_stop.Token); }
+        catch (OperationCanceledException) when (_stop.IsCancellationRequested) { return; }
+    }
+
+    private void OnRealtimeStateChanged()
+    {
+        if (!_disposed)
+            _ = InvokeAsync(StateHasChanged);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _disposed = true;
+        Realtime.StateChanged -= OnRealtimeStateChanged;
+        await _stop.CancelAsync();
+        if (_connectionLoop is not null)
+            await _connectionLoop;
+        _stop.Dispose();
+        await Realtime.DisposeAsync();
+    }
+}
