@@ -41,6 +41,11 @@ public class TableService : ITableService
                 AccessCode = table.AccessCode,
                 IsOpen = table.Sessions.Any(session => session.IsOpen),
 
+                CurrentSessionId = table.Sessions
+                    .Where(session => session.IsOpen)
+                    .Select(session => (int?)session.Id)
+                    .FirstOrDefault(),
+
                 OpenedAt = table.Sessions
                     .Where(session => session.IsOpen)
                     .Select(session => (DateTime?)session.OpenedAt)
@@ -157,7 +162,7 @@ public class TableService : ITableService
     }
 
     /// <inheritdoc />
-    public async Task<bool> CloseTableAsync(int restaurantTableId)
+    public async Task CloseTableAsync(int restaurantTableId, int sessionId)
     {
         await using var transaction = await _context.Database.BeginTransactionAsync();
 
@@ -180,8 +185,11 @@ public class TableService : ITableService
         if (session == null)
         {
             throw new InvalidOperationException(
-                "Az asztalnak nincs nyitott munkamenete.");
+                "The table has no open session.");
         }
+
+        if (session.Id != sessionId)
+            throw new InvalidOperationException("The current table session has changed.");
 
         var hasUnfinishedOrders = session.Orders.Any(order =>
             order.Status != RestaurantOrdering.Shared.Enums.OrderStatus.Served &&
@@ -200,6 +208,5 @@ public class TableService : ITableService
         await transaction.CommitAsync();
         await _notifications.SessionClosedAsync(session.Id);
 
-        return true;
     }
 }

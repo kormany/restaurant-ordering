@@ -12,6 +12,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
     {
     }
 
+    public DbSet<StaffToken> StaffTokens => Set<StaffToken>();
     public DbSet<MenuCategory> MenuCategories => Set<MenuCategory>();
     public DbSet<MenuItem> MenuItems => Set<MenuItem>();
     public DbSet<RestaurantTable> RestaurantTables => Set<RestaurantTable>();
@@ -22,6 +23,12 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
+
+        builder.Entity<StaffToken>(entity =>
+        {
+            entity.Property(token => token.Id).ValueGeneratedNever();
+            entity.HasIndex(token => token.ExpiresAt);
+        });
 
         // Menu categories
         builder.Entity<MenuCategory>(entity =>
@@ -43,6 +50,8 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
 
             entity.Property(x => x.Description)
                 .HasMaxLength(1000);
+
+            entity.Property(x => x.Version).IsConcurrencyToken();
 
             entity.Property(x => x.Price)
                 .HasPrecision(12, 2);
@@ -102,6 +111,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
                 .HasForeignKey(x => x.TableSessionId)
                 .OnDelete(DeleteBehavior.Restrict);
 
+            entity.HasIndex(x => new { x.TableSessionId, x.RequestId }).IsUnique();
             entity.HasIndex(x => new { x.TableSessionId, x.Status });
             entity.HasIndex(x => x.CreatedAt);
         });

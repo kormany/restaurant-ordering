@@ -1,5 +1,4 @@
 using System.Net;
-using RestaurantOrdering.Shared.DTOs;
 using RestaurantOrdering.Shared.DTOs.Guest;
 using RestaurantOrdering.Shared.DTOs.Staff;
 
@@ -18,8 +17,8 @@ public class StaffService(ApiClient api, SessionState session)
         => WithStaffAsync(token => api.PostAsync<TableSessionResponse>("api/Tables/open",
             new OpenTableRequest { RestaurantTableId = id }, token));
 
-    public Task<ErrorResponse> CloseTableAsync(int id)
-        => WithStaffAsync(token => api.PostAsync<ErrorResponse>($"api/Tables/{id}/close", null, token));
+    public Task CloseTableAsync(int id, int sessionId)
+        => WithStaffAsync(token => api.PostNoContentAsync($"api/Tables/{id}/close?sessionId={sessionId}", token));
 
     public Task<List<MenuCategoryDto>> GetMenuAsync()
         => WithStaffAsync(token => api.GetAsync<List<MenuCategoryDto>>("api/staff/menu", token));
@@ -30,12 +29,12 @@ public class StaffService(ApiClient api, SessionState session)
     public Task<MenuItemDto> UpdateMenuItemAsync(int id, UpdateMenuItemRequest request)
         => WithStaffAsync(token => api.PutAsync<MenuItemDto>($"api/staff/menu/{id}", request, token));
 
-    public Task<MenuItemDto> UpdateAvailabilityAsync(int id, bool isAvailable)
+    public Task<MenuItemDto> UpdateAvailabilityAsync(int id, bool isAvailable, int version)
         => WithStaffAsync(token => api.PatchAsync<MenuItemDto>($"api/staff/menu/{id}/availability",
-            new UpdateMenuItemAvailabilityRequest { IsAvailable = isAvailable }, token));
+            new UpdateMenuItemAvailabilityRequest { IsAvailable = isAvailable, Version = version }, token));
 
-    public Task DeleteMenuItemAsync(int id)
-        => WithStaffAsync(token => api.DeleteAsync($"api/staff/menu/{id}", token));
+    public Task DeleteMenuItemAsync(int id, int version)
+        => WithStaffAsync(token => api.DeleteAsync($"api/staff/menu/{id}?version={version}", token));
 
     public Task<List<StaffOrderResponseDto>> GetOrdersAsync(string status)
     {

@@ -21,6 +21,12 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="..\RestaurantOrdering.Blazor.WebAssembly\Services\GuestCart.cs" Link="ClientServices\GuestCart.cs" />
+    <Compile Include="..\RestaurantOrdering.Blazor.WebAssembly\Services\SessionState.cs" Link="ClientServices\SessionState.cs" />
+    <Compile Include="..\RestaurantOrdering.Blazor.WebAssembly\Services\DisplayTime.cs" Link="ClientServices\DisplayTime.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <Using Include="Xunit" />
   </ItemGroup>
 

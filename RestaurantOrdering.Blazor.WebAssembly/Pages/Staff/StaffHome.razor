@@ -11,6 +11,10 @@
 {
     <div class="alert alert-danger" role="alert">@_error</div>
 }
+@if (_refreshError is not null)
+{
+    <div class="alert alert-warning" role="status">Az adatok frissítése nem sikerült. Újrapróbálkozás folyamatban. @_refreshError</div>
+}
 @if (_success is not null)
 {
     <div class="alert alert-success" role="status">@_success</div>
@@ -24,7 +28,7 @@
         </div>
         <div class="d-flex flex-wrap gap-2">
             <button type="button" class="btn btn-outline-primary" @onclick="RefreshAsync" disabled="@_busy">Frissítés</button>
-            <button type="button" class="btn btn-outline-secondary" @onclick="Logout" disabled="@_busy">Kijelentkezés</button>
+            <button type="button" class="btn btn-outline-secondary" @onclick="LogoutAsync" disabled="@_busy">Kijelentkezés</button>
         </div>
     </section>
     <nav class="d-flex flex-wrap gap-2 mb-4" aria-label="Személyzeti funkciók">
@@ -51,19 +55,20 @@
                 <label for="order-filter" class="form-label mb-0">Állapot</label>
                 <select id="order-filter" class="form-select" value="@_statusFilter" @onchange="FilterChangedAsync" disabled="@_busy">
                     <option value="">Mind</option>
-                    <option value="Submitted">Leadott</option>
-                    <option value="Accepted">Elfogadott</option>
-                    <option value="Prepared">Elkészült</option>
-                    <option value="Served">Felszolgált</option>
-                    <option value="Rejected">Elutasított</option>
+                    <option value="@nameof(OrderStatus.Submitted)">Leadott</option>
+                    <option value="@nameof(OrderStatus.Accepted)">Elfogadott</option>
+                    <option value="@nameof(OrderStatus.Prepared)">Elkészült</option>
+                    <option value="@nameof(OrderStatus.Served)">Felszolgált</option>
+                    <option value="@nameof(OrderStatus.Rejected)">Elutasított</option>
                 </select>
             </div>
         </div>
-        @if (_orders.Count == 0)
+        <label class="form-check mb-3"><input type="checkbox" class="form-check-input" @bind="_includeClosedSessions" /> Lezárt munkamenetek rendelései is</label>
+        @if (!VisibleOrders.Any())
         {
             <p>Nincs a szűrésnek megfelelő rendelés.</p>
         }
-        @foreach (var order in _orders)
+        @foreach (var order in VisibleOrders)
         {
             <article class="panel mb-3" @key="order.Id">
                 <div class="d-flex flex-wrap justify-content-between align-items-start gap-2">
@@ -93,11 +98,11 @@
                     </table>
                 </div>
                 <p class="fw-bold">Végösszeg: @Money(order.TotalAmount)</p>
-                @if (order.Status == "Rejected")
+                @if (order.Status == nameof(OrderStatus.Rejected))
                 {
                     <p class="text-danger staff-note">Elutasítás oka: @order.RejectionReason</p>
                 }
-                @if (order.Status == "Submitted")
+                @if (order.Status == nameof(OrderStatus.Submitted))
                 {
                     @if (_rejectOrderId == order.Id)
                     {
@@ -112,17 +117,17 @@
                     }
                     else
                     {
-                        <button type="button" class="btn btn-success" @onclick='() => ChangeStatusAsync(order.Id, "Accepted")' disabled="@_busy">Elfogadás</button>
+                        <button type="button" class="btn btn-success" @onclick='() => ChangeStatusAsync(order.Id, nameof(OrderStatus.Accepted))' disabled="@_busy">Elfogadás</button>
                         <button type="button" class="btn btn-outline-danger" @onclick="() => BeginRejection(order.Id)" disabled="@_busy">Elutasítás</button>
                     }
                 }
-                else if (order.Status == "Accepted")
+                else if (order.Status == nameof(OrderStatus.Accepted))
                 {
-                    <button type="button" class="btn btn-primary" @onclick='() => ChangeStatusAsync(order.Id, "Prepared")' disabled="@_busy">Elkészült</button>
+                    <button type="button" class="btn btn-primary" @onclick='() => ChangeStatusAsync(order.Id, nameof(OrderStatus.Prepared))' disabled="@_busy">Elkészült</button>
                 }
-                else if (order.Status == "Prepared")
+                else if (order.Status == nameof(OrderStatus.Prepared))
                 {
-                    <button type="button" class="btn btn-success" @onclick='() => ChangeStatusAsync(order.Id, "Served")' disabled="@_busy">Felszolgált</button>
+                    <button type="button" class="btn btn-success" @onclick='() => ChangeStatusAsync(order.Id, nameof(OrderStatus.Served))' disabled="@_busy">Felszolgált</button>
                 }
             </article>
         }
@@ -177,7 +182,7 @@
                                 }
                                 else
                                 {
-                                    <button type="button" class="btn btn-sm btn-outline-danger" @onclick="() => BeginClose(table.Id)" disabled="@_busy">Lezárás</button>
+                                    <button type="button" class="btn btn-sm btn-outline-danger" @onclick="() => BeginClose(table)" disabled="@_busy">Lezárás</button>
                                 }
                             </td>
                         </tr>
@@ -258,7 +263,7 @@
                             {
                                 <button type="button" class="btn btn-sm btn-outline-primary" @onclick="() => BeginEditItem(category.Id, item)" disabled="@_busy">Szerkesztés</button>
                                 <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => ToggleAvailabilityAsync(item)" disabled="@_busy">@(item.IsAvailable ? "Elérhetetlenné tétel" : "Elérhetővé tétel")</button>
-                                <button type="button" class="btn btn-sm btn-outline-danger" @onclick="() => BeginDelete(item.Id)" disabled="@_busy">Törlés</button>
+                                <button type="button" class="btn btn-sm btn-outline-danger" @onclick="() => BeginDelete(item)" disabled="@_busy">Törlés</button>
                             }
                         </div>
                     </div>

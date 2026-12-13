@@ -32,7 +32,7 @@ public interface IMenuService
     /// <summary>
     /// Soft-delete a menu item
     /// </summary>
-    Task DeleteMenuItemAsync(int id);
+    Task DeleteMenuItemAsync(int id, int version);
 
     /// <summary>
     /// Update menu item availability

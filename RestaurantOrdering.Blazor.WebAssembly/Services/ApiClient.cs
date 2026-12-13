@@ -1,3 +1,4 @@
+using RestaurantOrdering.Shared.DTOs;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -19,6 +20,9 @@ public class ApiClient(HttpClient httpClient)
     public Task<T> PatchAsync<T>(string path, object body, string? token = null)
         => SendAsync<T>(HttpMethod.Patch, path, body, token);
 
+    public Task<bool> PostNoContentAsync(string path, string? token = null)
+        => SendAsync<bool>(HttpMethod.Post, path, null, token, static _ => Task.FromResult(true));
+
     public Task<bool> DeleteAsync(string path, string? token = null)
         => SendAsync<bool>(HttpMethod.Delete, path, null, token, static _ => Task.FromResult(true));
 
@@ -35,7 +39,7 @@ public class ApiClient(HttpClient httpClient)
         {
             using var response = await httpClient.SendAsync(request);
             if (!response.IsSuccessStatusCode)
-                throw new HttpRequestException(GetErrorMessage(response.StatusCode), null, response.StatusCode);
+                throw new HttpRequestException(await ReadErrorAsync(response), null, response.StatusCode);
 
             if (readResponse is not null)
                 return await readResponse(response);
@@ -57,6 +61,40 @@ public class ApiClient(HttpClient httpClient)
         {
             throw new HttpRequestException("A szerver válasza nem feldolgozható.", exception);
         }
+        catch (NotSupportedException exception)
+        {
+            throw new HttpRequestException("A szerver válasza nem feldolgozható.", exception);
+        }
+    }
+
+    private static async Task<string> ReadErrorAsync(HttpResponseMessage response)
+    {
+        if (response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.Conflict or HttpStatusCode.NotFound)
+        {
+            try
+            {
+                var error = await response.Content.ReadFromJsonAsync<ErrorResponse>();
+                var message = error?.Message switch
+                {
+                    "The table has no open session." => "Az asztal nincs megnyitva.",
+                    "The current table session has changed." => "Az asztal munkamenete megváltozott.",
+                    "The table cannot be closed because some orders are still pending." => "Az asztalnak még vannak befejezetlen rendelései.",
+                    "The menu item has changed. Reload it before editing." => "Az ételtételt időközben módosították. Töltsd be újra.",
+                    "The order contains one or more unavailable or deleted menu items." => "A kosárban már nem rendelhető étel szerepel.",
+                    "A table with this name already exists." => "Már van ilyen nevű asztal.",
+                    "The order cannot transition to this status." => "A rendelés állapota már nem teszi lehetővé ezt a műveletet.",
+                    "The session is already closed." => "Az asztal munkamenete lezárult.",
+                    "A rejection reason is required." => "Az elutasításhoz indoklás szükséges.",
+                    "Quantity must be between 1 and 20." => "A mennyiség 1 és 20 közötti lehet.",
+                    "The note must not exceed 500 characters." => "A megjegyzés legfeljebb 500 karakter lehet.",
+                    _ => null
+                };
+                if (message is not null) return message;
+            }
+            catch (JsonException) { return GetErrorMessage(response.StatusCode); }
+            catch (NotSupportedException) { return GetErrorMessage(response.StatusCode); }
+        }
+        return GetErrorMessage(response.StatusCode);
     }
 
     private static string GetErrorMessage(HttpStatusCode statusCode) => statusCode switch

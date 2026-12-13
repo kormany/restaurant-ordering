@@ -1,3 +1,4 @@
+using RestaurantOrdering.Shared.Enums;
 using System.Net;
 using RestaurantOrdering.Blazor.WebAssembly.Services;
 using RestaurantOrdering.Shared.DTOs.Guest;
@@ -16,6 +17,7 @@ public partial class StaffHome
     private string? _success;
     private bool _busy;
     private bool _refreshPending;
+    private string? _refreshError;
     private bool _disposed;
     private bool _loaded;
     private string _statusFilter = string.Empty;
@@ -24,14 +26,18 @@ public partial class StaffHome
     private List<MenuCategoryDto> _menu = [];
     private string _tableName = string.Empty;
     private int? _closeTableId;
+    private int? _closeSessionId;
     private int? _rejectOrderId;
     private string _rejectionReason = string.Empty;
     private int? _deleteItemId;
+    private int? _deleteVersion;
+    private bool _includeClosedSessions;
     private MenuItemEditor? _editItem;
 
     protected override async Task OnInitializedAsync()
     {
         Realtime.StaffChanged += OnStaffChanged;
+        Realtime.StateChanged += OnRealtimeTick;
         if (Session.Staff is not null)
             await RefreshAsync();
     }
@@ -51,19 +57,29 @@ public partial class StaffHome
         finally { _password = string.Empty; }
     }
 
-    private void Logout()
+    private async Task LogoutAsync()
     {
-        Authentication.Logout();
+        if (_busy) return;
+        _busy = true;
         ResetView();
         ClearMessages();
         _password = string.Empty;
+        try { await Authentication.LogoutAsync(); }
+        catch (HttpRequestException exception)
+        {
+            _error = "Helyben kijelentkeztél, de a szerver nem erősítette meg a token visszavonását. " + exception.Message;
+        }
+        finally { _busy = false; }
     }
 
     private void ResetView()
     {
         _view = StaffView.Orders;
         _statusFilter = string.Empty;
+        _includeClosedSessions = false;
         _loaded = false;
+        _refreshPending = false;
+        _refreshError = null;
         _orders = [];
         _tables = [];
         _menu = [];
@@ -123,7 +139,12 @@ public partial class StaffHome
                 _menu = await StaffApi.GetMenuAsync();
                 break;
         }
+        if (_closeTableId is { } tableId && !_tables.Any(table => table.Id == tableId && table.CurrentSessionId == _closeSessionId))
+            CancelClose();
+        if (_deleteItemId is { } itemId && !_menu.SelectMany(category => category.Items).Any(item => item.Id == itemId && item.Version == _deleteVersion))
+            CancelDelete();
         _loaded = true;
+        _refreshError = null;
     }
 
     private async Task RunAsync(Func<Task> action, string? conflictMessage = null)
@@ -136,17 +157,21 @@ public partial class StaffHome
         {
             if (Session.Staff is null)
                 ResetView();
+            if (!_loaded && Session.Staff is not null) _refreshPending = true;
             if (_success is not null)
                 _error = "A módosítás sikerült, de az adatok frissítése nem. " + exception.Message;
             else if (exception.StatusCode == HttpStatusCode.Conflict && conflictMessage is not null)
             {
-                _error = conflictMessage;
+                _error = exception.Message == "A művelet a jelenlegi állapotban nem hajtható végre."
+                    ? conflictMessage : exception.Message;
                 ClearConfirmations();
+                CancelItemEdit();
                 try { await LoadAsync(); }
                 catch (HttpRequestException refreshException)
                 {
                     _error += " " + refreshException.Message;
                     if (Session.Staff is null) ResetView();
+                    else _refreshPending = true;
                 }
             }
             else
@@ -156,7 +181,7 @@ public partial class StaffHome
                 if (conflictMessage is not null &&
                     (exception.StatusCode is null || exception.StatusCode == HttpStatusCode.NotFound ||
                      (int)exception.StatusCode.Value >= 500))
-                    _loaded = false;
+                    { _loaded = false; _refreshPending = true; }
             }
         }
         finally { _busy = false; await RefreshFromSignalRAsync(); }
@@ -173,6 +198,12 @@ public partial class StaffHome
         });
     }
 
+    private void OnRealtimeTick()
+    {
+        if (!_disposed && (_refreshPending || (Session.Staff is null && _loaded)))
+            OnStaffChanged();
+    }
+
     private async Task RefreshFromSignalRAsync()
     {
         if (_busy || _disposed || !_refreshPending) return;
@@ -187,18 +218,18 @@ public partial class StaffHome
                     ResetView();
                     break;
                 }
-                // Keep menu edits intact when an unrelated order or table changes.
-                if (_view == StaffView.Menu) continue;
                 try
                 {
                     await LoadAsync();
-                    if (_rejectOrderId is { } id && !_orders.Any(order => order.Id == id && order.Status == "Submitted"))
+                    if (_rejectOrderId is { } id && !_orders.Any(order => order.Id == id && order.Status == nameof(OrderStatus.Submitted)))
                         CancelRejection();
                 }
                 catch (HttpRequestException exception)
                 {
-                    _error = exception.Message;
+                    _refreshError = exception.Message;
                     if (Session.Staff is null) ResetView();
+                    else _refreshPending = true;
+                    break;
                 }
             }
         }
@@ -209,6 +240,7 @@ public partial class StaffHome
     {
         _disposed = true;
         Realtime.StaffChanged -= OnStaffChanged;
+        Realtime.StateChanged -= OnRealtimeTick;
     }
 
     private Task ChangeStatusAsync(int id, string status, string? reason = null)
@@ -242,7 +274,7 @@ public partial class StaffHome
             _error = "Adj meg egy legfeljebb 500 karakteres indoklást.";
             return Task.CompletedTask;
         }
-        return ChangeStatusAsync(id, "Rejected", _rejectionReason.Trim());
+        return ChangeStatusAsync(id, nameof(OrderStatus.Rejected), _rejectionReason.Trim());
     }
 
     private Task CreateTableAsync()
@@ -271,20 +303,25 @@ public partial class StaffHome
             await LoadAsync();
         }, "Az asztal már nyitva van, vagy az állapota időközben megváltozott.");
 
-    private void BeginClose(int id)
+    private void BeginClose(RestaurantTableDto table)
     {
         ClearMessages();
-        _closeTableId = id;
+        _closeTableId = table.Id;
+        _closeSessionId = table.CurrentSessionId;
     }
 
-    private void CancelClose() => _closeTableId = null;
+    private void CancelClose()
+    {
+        _closeTableId = null;
+        _closeSessionId = null;
+    }
 
     private Task CloseTableAsync(int id)
     {
-        if (_closeTableId != id) return Task.CompletedTask;
+        if (_closeTableId != id || _closeSessionId is not { } sessionId) return Task.CompletedTask;
         return RunAsync(async () =>
         {
-            await StaffApi.CloseTableAsync(id);
+            await StaffApi.CloseTableAsync(id, sessionId);
             CancelClose();
             _success = "Az asztal lezárva.";
             await LoadAsync();
@@ -310,6 +347,7 @@ public partial class StaffHome
             Name = item.Name,
             Description = item.Description,
             Price = (int)item.Price,
+            Version = item.Version,
             IsAvailable = item.IsAvailable
         };
     }
@@ -334,7 +372,7 @@ public partial class StaffHome
                 await StaffApi.UpdateMenuItemAsync(id, new UpdateMenuItemRequest
                 {
                     Name = edit.Name.Trim(), Description = edit.Description.Trim(),
-                    MenuCategoryId = edit.CategoryId, Price = edit.Price, IsAvailable = edit.IsAvailable
+                    MenuCategoryId = edit.CategoryId, Price = edit.Price, IsAvailable = edit.IsAvailable, Version = edit.Version
                 });
                 _success = "Az ételtétel módosítva.";
             }
@@ -355,27 +393,32 @@ public partial class StaffHome
     private Task ToggleAvailabilityAsync(MenuItemDto item)
         => RunAsync(async () =>
         {
-            var updated = await StaffApi.UpdateAvailabilityAsync(item.Id, !item.IsAvailable);
+            var updated = await StaffApi.UpdateAvailabilityAsync(item.Id, !item.IsAvailable, item.Version);
             if (_editItem?.Id == updated.Id) CancelItemEdit();
             _success = updated.IsAvailable ? "Az ételtétel rendelhető." : "Az ételtétel nem rendelhető.";
             await LoadAsync();
         }, "Az ételtétel állapota időközben megváltozott.");
 
-    private void BeginDelete(int id)
+    private void BeginDelete(MenuItemDto item)
     {
         ClearMessages();
         CancelItemEdit();
-        _deleteItemId = id;
+        _deleteItemId = item.Id;
+        _deleteVersion = item.Version;
     }
 
-    private void CancelDelete() => _deleteItemId = null;
+    private void CancelDelete()
+    {
+        _deleteItemId = null;
+        _deleteVersion = null;
+    }
 
     private Task DeleteItemAsync(int id)
     {
-        if (_deleteItemId != id) return Task.CompletedTask;
+        if (_deleteItemId != id || _deleteVersion is not { } version) return Task.CompletedTask;
         return RunAsync(async () =>
         {
-            await StaffApi.DeleteMenuItemAsync(id);
+            await StaffApi.DeleteMenuItemAsync(id, version);
             CancelDelete();
             _success = "Az ételtétel törölve.";
             await LoadAsync();
@@ -384,11 +427,13 @@ public partial class StaffHome
 
     private string ViewClass(StaffView view) => _view == view ? "btn btn-primary" : "btn btn-outline-primary";
     private static string Money(decimal amount) => $"{amount:0} Ft";
-    private static string LocalTime(DateTime time) => DateTime.SpecifyKind(time, DateTimeKind.Utc).ToLocalTime().ToString("yyyy.MM.dd. HH:mm");
+    private static string LocalTime(DateTime time) => DisplayTime.Local(time);
+    private IEnumerable<StaffOrderResponseDto> VisibleOrders => _orders.Where(order => _includeClosedSessions || order.IsSessionOpen);
 
     private sealed class MenuItemEditor
     {
         public int? Id { get; set; }
+        public int Version { get; set; }
         public int CategoryId { get; set; }
         public string Name { get; set; } = string.Empty;
         public string Description { get; set; } = string.Empty;

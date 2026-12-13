@@ -11,7 +11,7 @@ var apiBaseUrl = builder.Configuration["ApiBaseUrl"]
     ?? throw new InvalidOperationException("API base URL is not configured.");
 builder.Services.AddScoped(_ => new HttpClient
 {
-    BaseAddress = new Uri(apiBaseUrl),
+    BaseAddress = new Uri(new Uri(builder.HostEnvironment.BaseAddress), apiBaseUrl),
     Timeout = TimeSpan.FromSeconds(30)
 });
 builder.Services.AddScoped<ApiClient>();

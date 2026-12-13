@@ -160,9 +160,7 @@ public class TablesIntegrationTests : IntegrationTestBase
 
         var table = await RestaurantTestHelper.GetFirstTableAsync(client);
 
-        using var response = await client.PostAsync(
-            $"/api/Tables/{table.TableId}/close",
-            null);
+        using var response = await client.PostAsync($"/api/Tables/{table.TableId}/close?sessionId=1", null);
 
         Assert.Equal(
             HttpStatusCode.Conflict,
@@ -170,7 +168,7 @@ public class TablesIntegrationTests : IntegrationTestBase
     }
 
     [Fact]
-    public async Task CloseTable_WithEmptySession_ReturnsOk()
+    public async Task CloseTable_WithEmptySession_ReturnsNoContent()
     {
         using var client = await CreateClientAsync();
         await AuthorizeStaffAsync(client);
@@ -180,11 +178,9 @@ public class TablesIntegrationTests : IntegrationTestBase
         await RestaurantTestHelper.OpenTableAsync(
             client, table.TableId);
 
-        using var response = await client.PostAsync(
-            $"/api/Tables/{table.TableId}/close",
-            null);
+        using var response = await client.PostAsync($"/api/Tables/{table.TableId}/close?sessionId={await CurrentSessionIdAsync(client, table.TableId)}", null);
 
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
         var stored = Assert.Single(await GetAsync<List<RestaurantTableDto>>(client, "/api/Tables"), item => item.Id == table.TableId);
         Assert.False(stored.IsOpen);
     }
@@ -222,9 +218,7 @@ public class TablesIntegrationTests : IntegrationTestBase
 
         await AuthorizeStaffAsync(client);
 
-        using var closeResponse = await client.PostAsync(
-            $"/api/Tables/{table.TableId}/close",
-            null);
+        using var closeResponse = await client.PostAsync($"/api/Tables/{table.TableId}/close?sessionId={await CurrentSessionIdAsync(client, table.TableId)}", null);
 
         Assert.Equal(
             HttpStatusCode.Conflict,
@@ -253,6 +247,7 @@ public class TablesIntegrationTests : IntegrationTestBase
         using var guest = CreateAdditionalClient();
         await AuthorizeGuestAsync(guest, table.AccessCode);
         var itemId = await RestaurantTestHelper.GetFirstMenuItemIdAsync(guest);
+        var expectedSessionId = await CurrentSessionIdAsync(staff, table.TableId);
         var start = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         var orderTask = Task.Run(async () =>
         {
@@ -262,14 +257,14 @@ public class TablesIntegrationTests : IntegrationTestBase
         var closeTask = Task.Run(async () =>
         {
             await start.Task;
-            return await staff.PostAsync($"/api/Tables/{table.TableId}/close", null);
+            return await staff.PostAsync($"/api/Tables/{table.TableId}/close?sessionId={expectedSessionId}", null);
         });
         start.SetResult(true);
         await Task.WhenAll(orderTask, closeTask);
         using var order = await orderTask;
         using var close = await closeTask;
         Assert.True((order.StatusCode == HttpStatusCode.Created && close.StatusCode == HttpStatusCode.Conflict) ||
-            (order.StatusCode == HttpStatusCode.Conflict && close.StatusCode == HttpStatusCode.OK));
+            (order.StatusCode == HttpStatusCode.Conflict && close.StatusCode == HttpStatusCode.NoContent));
         var stored = Assert.Single(await GetAsync<List<RestaurantTableDto>>(staff, "/api/Tables"), item => item.Id == table.TableId);
         var orders = await GetAsync<List<StaffOrderResponseDto>>(staff, "/api/staff/orders");
         if (order.StatusCode == HttpStatusCode.Created)
@@ -308,9 +303,9 @@ public class TablesIntegrationTests : IntegrationTestBase
         }
 
         // Act
-        using var closed = await staff.PostAsync($"/api/Tables/{table.TableId}/close", null);
+        using var closed = await staff.PostAsync($"/api/Tables/{table.TableId}/close?sessionId={await CurrentSessionIdAsync(staff, table.TableId)}", null);
         // Assert
-        Assert.Equal(HttpStatusCode.OK, closed.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, closed.StatusCode);
         var stored = Assert.Single(await GetAsync<List<RestaurantTableDto>>(staff, "/api/Tables"), row => row.Id == table.TableId);
         Assert.False(stored.IsOpen);
         Assert.Equal(0m, stored.CurrentSessionTotal);
@@ -362,4 +357,30 @@ public class TablesIntegrationTests : IntegrationTestBase
         Assert.Single(db.TableSessions.Where(row => row.RestaurantTableId == table.TableId));
     }
 
+    [Fact]
+    public async Task CloseTable_WithPreviousSessionId_LeavesNewSessionOpen()
+    {
+        using var staff = await CreateClientAsync();
+        var table = await OpenFirstTableAsync(staff);
+        var previousId = await CurrentSessionIdAsync(staff, table.TableId);
+        using var first = await staff.PostAsync($"/api/Tables/{table.TableId}/close?sessionId={previousId}", null);
+        Assert.Equal(HttpStatusCode.NoContent, first.StatusCode);
+        await RestaurantTestHelper.OpenTableAsync(staff, table.TableId);
+        var currentId = await CurrentSessionIdAsync(staff, table.TableId);
+        Assert.NotEqual(previousId, currentId);
+
+        using var stale = await staff.PostAsync($"/api/Tables/{table.TableId}/close?sessionId={previousId}", null);
+        Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
+        Assert.Equal(currentId, await CurrentSessionIdAsync(staff, table.TableId));
+    }
+
+    [Fact]
+    public async Task CloseTable_WithoutSessionId_ReturnsBadRequest()
+    {
+        using var staff = await CreateClientAsync();
+        var table = await OpenFirstTableAsync(staff);
+        using var response = await staff.PostAsync($"/api/Tables/{table.TableId}/close", null);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.True(await CurrentSessionIdAsync(staff, table.TableId) > 0);
+    }
 }

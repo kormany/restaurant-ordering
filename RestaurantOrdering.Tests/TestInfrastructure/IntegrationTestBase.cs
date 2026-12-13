@@ -84,6 +84,13 @@ public abstract class IntegrationTestBase
         return table;
     }
 
+    protected static async Task<int> CurrentSessionIdAsync(HttpClient staff, int tableId)
+    {
+        var tables = await GetAsync<List<RestaurantTableDto>>(staff, "/api/Tables");
+        var table = Assert.Single(tables, item => item.Id == tableId);
+        return table.CurrentSessionId ?? throw new InvalidOperationException("The test table has no open session.");
+    }
+
     protected async Task<string> LoginAsStaffAsync(
         HttpClient client, string email = "staff1@restaurant.local")
     {

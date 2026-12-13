@@ -20,5 +20,18 @@ public class AuthenticationService(ApiClient api, SessionState session)
     }
 
     public void LeaveTable() => session.LeaveTable();
-    public void Logout() => session.Logout();
+    public async Task LogoutAsync()
+    {
+        var staff = session.Staff;
+        session.Logout();
+        if (staff is not null)
+        {
+            try { await api.PostNoContentAsync("api/Auth/logout", staff.Token); }
+            catch (HttpRequestException exception) when (exception.StatusCode == System.Net.HttpStatusCode.Unauthorized)
+            {
+                // The token is already expired or revoked.
+                return;
+            }
+        }
+    }
 }

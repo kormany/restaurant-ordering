@@ -34,6 +34,13 @@ public class UpdateMenuItemRequest
     public int MenuCategoryId { get; set; }
 
     /// <summary>
+    /// Version of the item when it was read
+    /// </summary>
+    [JsonRequired]
+    [Range(0, int.MaxValue)]
+    public int Version { get; set; }
+
+    /// <summary>
     /// Whether the menu item is currently available to order
     /// </summary>
     [JsonRequired]

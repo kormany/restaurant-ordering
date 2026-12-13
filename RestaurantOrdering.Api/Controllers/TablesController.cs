@@ -1,3 +1,5 @@
+using Microsoft.AspNetCore.Mvc.ModelBinding;
+using System.ComponentModel.DataAnnotations;
 using RestaurantOrdering.Shared.DTOs;
 
 using Microsoft.AspNetCore.Authorization;
@@ -142,29 +144,32 @@ public class TablesController : ControllerBase
     /// Close a table
     /// </summary>
     /// <remarks>
-    /// Requires the Staff role. A table can be closed only when all orders have been served or rejected.
+    /// Requires the Staff role. A table can be closed only when all orders have been served or rejected and the expected session is still current.
     /// </remarks>
     /// <param name="id">ID of the table to close</param>
-    /// <response code="200">Table closed successfully</response>
+    /// <param name="sessionId">Expected current session ID</param>
+    /// <response code="204">Table closed successfully</response>
+    /// <response code="400">Missing or invalid session ID</response>
     /// <response code="401">Missing, invalid or expired token</response>
     /// <response code="403">The token does not grant the required permissions</response>
     /// <response code="404">Requested resource not found</response>
     /// <response code="409">The operation conflicts with the current state</response>
     /// <response code="500">Unexpected server error</response>
     [HttpPost("{id:int}/close")]
-    [ProducesResponseType(typeof(ErrorResponse), 200)]
+    [ProducesResponseType(204)]
+    [ProducesResponseType(typeof(ErrorResponse), 400)]
     [ProducesResponseType(typeof(void), 401)]
     [ProducesResponseType(typeof(void), 403)]
     [ProducesResponseType(typeof(ErrorResponse), 404)]
     [ProducesResponseType(typeof(ErrorResponse), 409)]
     [ProducesResponseType(typeof(ProblemDetails), 500)]
-    public async Task<IActionResult> CloseTable(int id)
+    public async Task<IActionResult> CloseTable(int id, [FromQuery, BindRequired, Range(1, int.MaxValue)] int sessionId)
     {
         try
         {
-            await _tableService.CloseTableAsync(id);
+            await _tableService.CloseTableAsync(id, sessionId);
 
-            return Ok(new ErrorResponse { Message = "Table closed successfully." });
+            return NoContent();
         }
         catch (KeyNotFoundException exception)
         {

@@ -16,5 +16,7 @@ public class MenuItem
 
     public MenuCategory MenuCategory { get; set; } = null!;
 
+    public int Version { get; set; }
+
     public bool IsDeleted { get; set; }
 }

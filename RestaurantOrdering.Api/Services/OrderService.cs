@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using RestaurantOrdering.Api.Hubs;
 using Microsoft.EntityFrameworkCore;
 using RestaurantOrdering.Shared.DTOs.Guest;
@@ -19,6 +20,49 @@ public class OrderService : IOrderService
 {
     private readonly ApplicationDbContext _context;
     private readonly RestaurantNotifications _notifications;
+
+    private static readonly Expression<Func<Order, OrderResponseDto>> GuestOrderProjection = order => new OrderResponseDto
+    {
+        Id = order.Id,
+        CreatedAt = order.CreatedAt,
+        TotalAmount = order.TotalAmount,
+        Status = order.Status.ToString(),
+        RejectionReason = order.RejectionReason,
+
+        Items = order.Items.Select(item => new OrderItemResponseDto
+        {
+            MenuItemId = item.MenuItemId,
+            ItemName = item.ItemName,
+            UnitPrice = item.UnitPrice,
+            Quantity = item.Quantity,
+            Subtotal = item.UnitPrice * item.Quantity,
+            Note = item.Note
+        }).ToList()
+    };
+    private static readonly Func<Order, OrderResponseDto> MapGuestOrder = GuestOrderProjection.Compile();
+
+    private static readonly Expression<Func<Order, StaffOrderResponseDto>> StaffOrderProjection = order => new StaffOrderResponseDto
+    {
+        Id = order.Id,
+        SessionId = order.TableSessionId,
+        IsSessionOpen = order.TableSession.IsOpen,
+        TableName = order.TableSession.RestaurantTable.Name,
+        CreatedAt = order.CreatedAt,
+        TotalAmount = order.TotalAmount,
+        Status = order.Status.ToString(),
+        RejectionReason = order.RejectionReason,
+        Items = order.Items.Select(item => new StaffOrderItemDto
+        {
+            MenuItemId = item.MenuItemId,
+            ItemName = item.ItemName,
+            UnitPrice = item.UnitPrice,
+            Quantity = item.Quantity,
+            Subtotal = item.UnitPrice * item.Quantity,
+            Note = item.Note
+        }).ToList()
+    };
+    private static readonly Func<Order, StaffOrderResponseDto> MapStaffOrder = StaffOrderProjection.Compile();
+
 
     /// <summary>
     /// Constructor
@@ -71,6 +115,25 @@ public class OrderService : IOrderService
             throw new InvalidOperationException(
                 "The session is already closed.");
 
+        if (request.RequestId == Guid.Empty)
+            throw new ArgumentException("The order request ID must not be empty.");
+
+        if (request.RequestId is { } requestId)
+        {
+            var existing = await _context.Orders.AsNoTracking().Include(order => order.Items)
+                .SingleOrDefaultAsync(order => order.TableSessionId == sessionId && order.RequestId == requestId);
+            if (existing is not null)
+            {
+                if (existing.Items.Count != items.Count || items.Any(item => !existing.Items.Any(saved =>
+                    saved.MenuItemId == item.MenuItemId && saved.Quantity == item.Quantity &&
+                    (saved.Note ?? string.Empty) == (item.Note?.Trim() ?? string.Empty))))
+                    throw new InvalidOperationException("This order request ID was already used with different items.");
+
+                await transaction.CommitAsync();
+                return MapGuestOrder(existing);
+            }
+        }
+
         var requestedIds = items
             .Select(item => item.MenuItemId)
             .ToList();
@@ -89,6 +152,7 @@ public class OrderService : IOrderService
 
         var order = new Order
         {
+            RequestId = request.RequestId,
             CreatedAt = DateTime.UtcNow,
             TableSessionId = sessionId,
             Status = OrderStatus.Submitted,
@@ -119,24 +183,9 @@ public class OrderService : IOrderService
         await transaction.CommitAsync();
         await _notifications.OrdersChangedAsync(sessionId);
 
-        return new OrderResponseDto
-        {
-            Id = order.Id,
-            CreatedAt = order.CreatedAt,
-            TotalAmount = order.TotalAmount,
-            Status = order.Status.ToString(),
-            RejectionReason = order.RejectionReason,
-            Items = order.Items.Select(item => new OrderItemResponseDto
-            {
-                MenuItemId = item.MenuItemId,
-                ItemName = item.ItemName,
-                UnitPrice = item.UnitPrice,
-                Quantity = item.Quantity,
-                Subtotal = item.UnitPrice * item.Quantity,
-                Note = item.Note
-            }).ToList()
-        };
+        return MapGuestOrder(order);
     }
+
     /// <inheritdoc />
     public async Task<List<OrderResponseDto>> GetSessionOrdersAsync(
     int sessionId)
@@ -158,24 +207,8 @@ public class OrderService : IOrderService
             .AsNoTracking()
             .Where(order => order.TableSessionId == sessionId)
             .OrderBy(order => order.CreatedAt)
-            .Select(order => new OrderResponseDto
-            {
-                Id = order.Id,
-                CreatedAt = order.CreatedAt,
-                TotalAmount = order.TotalAmount,
-                Status = order.Status.ToString(),
-                RejectionReason = order.RejectionReason,
-
-                Items = order.Items.Select(item => new OrderItemResponseDto
-                {
-                    MenuItemId = item.MenuItemId,
-                    ItemName = item.ItemName,
-                    UnitPrice = item.UnitPrice,
-                    Quantity = item.Quantity,
-                    Subtotal = item.UnitPrice * item.Quantity,
-                    Note = item.Note
-                }).ToList()
-            })
+            .ThenBy(order => order.Id)
+            .Select(GuestOrderProjection)
             .ToListAsync();
 
         await transaction.CommitAsync();
@@ -235,25 +268,8 @@ public class OrderService : IOrderService
 
         return await query
             .OrderBy(order => order.CreatedAt)
-            .Select(order => new StaffOrderResponseDto
-            {
-                Id = order.Id,
-                SessionId = order.TableSessionId,
-                TableName = order.TableSession.RestaurantTable.Name,
-                CreatedAt = order.CreatedAt,
-                TotalAmount = order.TotalAmount,
-                Status = order.Status.ToString(),
-                RejectionReason = order.RejectionReason,
-                Items = order.Items.Select(item => new StaffOrderItemDto
-                {
-                    MenuItemId = item.MenuItemId,
-                    ItemName = item.ItemName,
-                    UnitPrice = item.UnitPrice,
-                    Quantity = item.Quantity,
-                    Subtotal = item.UnitPrice * item.Quantity,
-                    Note = item.Note
-                }).ToList()
-            })
+            .ThenBy(order => order.Id)
+            .Select(StaffOrderProjection)
             .ToListAsync();
     }
 
@@ -322,26 +338,8 @@ public class OrderService : IOrderService
 
         await _context.SaveChangesAsync();
         await transaction.CommitAsync();
-        await _notifications.OrdersChangedAsync(order.TableSessionId);
+        await _notifications.OrderStatusChangedAsync(order.TableSessionId, order.Id, order.Status.ToString(), order.RejectionReason);
 
-        return new StaffOrderResponseDto
-        {
-            Id = order.Id,
-            SessionId = order.TableSessionId,
-            TableName = order.TableSession.RestaurantTable.Name,
-            CreatedAt = order.CreatedAt,
-            TotalAmount = order.TotalAmount,
-            Status = order.Status.ToString(),
-            RejectionReason = order.RejectionReason,
-            Items = order.Items.Select(item => new StaffOrderItemDto
-            {
-                MenuItemId = item.MenuItemId,
-                ItemName = item.ItemName,
-                UnitPrice = item.UnitPrice,
-                Quantity = item.Quantity,
-                Subtotal = item.UnitPrice * item.Quantity,
-                Note = item.Note
-            }).ToList()
-        };
+        return MapStaffOrder(order);
     }
 }

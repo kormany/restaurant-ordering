@@ -13,17 +13,48 @@ namespace RestaurantOrdering.Api.Hubs;
 public class RestaurantHub : Hub<IRestaurantClient>
 {
     private readonly ApplicationDbContext _context;
+    private readonly StaffConnectionRegistry _connections;
 
     /// <summary>
     /// Constructor
     /// </summary>
-    public RestaurantHub(ApplicationDbContext context)
+    public RestaurantHub(ApplicationDbContext context, StaffConnectionRegistry connections)
     {
         _context = context;
+        _connections = connections;
     }
 
     internal const string StaffGroup = "staff";
     internal static string SessionGroup(int sessionId) => $"session-{sessionId}";
+
+    /// <inheritdoc />
+    public override async Task OnConnectedAsync()
+    {
+        if (Context.User?.IsInRole("Staff") == true)
+        {
+            if (!Guid.TryParse(Context.User.FindFirst("staff_token_id")?.Value, out var tokenId))
+            {
+                Context.Abort();
+                return;
+            }
+            _connections.Add(Context.ConnectionId, tokenId, Context.Abort);
+            // Authentication and registration may race with logout. Recheck after registration.
+            if (!await IsStaffTokenActiveAsync(tokenId))
+            {
+                _connections.Remove(Context.ConnectionId);
+                Context.Abort();
+                return;
+            }
+        }
+        await base.OnConnectedAsync();
+    }
+
+    /// <inheritdoc />
+    public override async Task OnDisconnectedAsync(Exception? exception)
+    {
+        _connections.Remove(Context.ConnectionId);
+        await base.OnDisconnectedAsync(exception);
+    }
 
     /// <summary>
     /// Subscribe to notifications according to the authenticated token
@@ -32,7 +63,15 @@ public class RestaurantHub : Hub<IRestaurantClient>
     {
         if (Context.User?.IsInRole("Staff") == true)
         {
+            if (!Guid.TryParse(Context.User.FindFirst("staff_token_id")?.Value, out var tokenId) || !await IsStaffTokenActiveAsync(tokenId))
+                throw new HubException("The staff login is no longer active.");
             await Groups.AddToGroupAsync(Context.ConnectionId, StaffGroup);
+            if (!await IsStaffTokenActiveAsync(tokenId))
+            {
+                await Groups.RemoveFromGroupAsync(Context.ConnectionId, StaffGroup);
+                Context.Abort();
+                throw new HubException("The staff login is no longer active.");
+            }
             return;
         }
 
@@ -51,6 +90,9 @@ public class RestaurantHub : Hub<IRestaurantClient>
             throw new HubException("The session is closed.");
         }
     }
+
+    private Task<bool> IsStaffTokenActiveAsync(Guid tokenId) => _context.StaffTokens
+        .AsNoTracking().AnyAsync(token => token.Id == tokenId && token.ExpiresAt > DateTime.UtcNow, Context.ConnectionAborted);
 
     private Task<bool> IsOpenAsync(int sessionId) => _context.TableSessions
         .AnyAsync(session => session.Id == sessionId && session.IsOpen, Context.ConnectionAborted);

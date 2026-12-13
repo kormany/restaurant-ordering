@@ -41,7 +41,12 @@ public class Program
         builder.Services.AddDataProtection();
 
         builder.Services
-            .AddIdentityCore<ApplicationUser>()
+            .AddIdentityCore<ApplicationUser>(options =>
+            {
+                options.Lockout.AllowedForNewUsers = true;
+                options.Lockout.MaxFailedAccessAttempts = 5;
+                options.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(5);
+            })
             .AddRoles<IdentityRole>()
             .AddEntityFrameworkStores<ApplicationDbContext>()
             .AddSignInManager()
@@ -55,6 +60,7 @@ public class Program
         builder.Services.AddScoped<IOrderService, OrderService>();
         builder.Services.AddSignalR();
         builder.Services.AddSingleton<RestaurantNotifications>();
+        builder.Services.AddSingleton<StaffConnectionRegistry>();
         builder.Services.AddControllers().ConfigureApiBehaviorOptions(options =>
         {
             options.InvalidModelStateResponseFactory = context =>
@@ -120,6 +126,19 @@ public class Program
                             context.Request.Query.TryGetValue("access_token", out var token))
                             context.Token = token.ToString();
                         return Task.CompletedTask;
+                    },
+                    OnTokenValidated = async context =>
+                    {
+                        if (context.Principal?.IsInRole("Staff") != true) return;
+                        if (!Guid.TryParse(context.Principal.FindFirst("staff_token_id")?.Value, out var tokenId))
+                        {
+                            context.Fail("Staff token is missing its login ID.");
+                            return;
+                        }
+                        var db = context.HttpContext.RequestServices.GetRequiredService<ApplicationDbContext>();
+                        if (!await db.StaffTokens.AsNoTracking().AnyAsync(token => token.Id == tokenId && token.ExpiresAt > DateTime.UtcNow,
+                            context.HttpContext.RequestAborted))
+                            context.Fail("Staff token has been revoked or has expired.");
                     }
                 };
 

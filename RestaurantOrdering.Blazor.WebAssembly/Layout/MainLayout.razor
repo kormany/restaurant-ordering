@@ -2,6 +2,7 @@
 @implements IAsyncDisposable
 @inject RealtimeService Realtime
 @inject SessionState Session
+@inject NavigationManager Navigation
 
 <header class="site-header">
     <nav class="container site-nav" aria-label="Fő navigáció">
@@ -13,13 +14,42 @@
     </nav>
 </header>
 <main class="container page-content">
+    @if (Session.Guest is { } activeGuest)
+    {
+        <p class="text-muted small">Aktuális asztal: <strong>@activeGuest.TableName</strong></p>
+        @if (!Navigation.ToBaseRelativePath(Navigation.Uri).StartsWith("guest", StringComparison.OrdinalIgnoreCase))
+        {
+            <section class="panel mb-3" aria-live="polite">
+                <h2 class="h6">Az asztal rendelései</h2>
+                @if (!Realtime.GuestOrdersCurrent)
+                {
+                    <small class="text-muted">A rendelések frissítése folyamatban.</small>
+                }
+                else if (Realtime.GuestOrders.Count == 0)
+                {
+                    <small>Még nincs leadott rendelés.</small>
+                }
+                @foreach (var order in Realtime.GuestOrders)
+                {
+                    <div class="d-flex gap-2 flex-wrap align-items-center" @key="order.Id">
+                        <span>#@order.Id</span>
+                        <span class="badge @OrderStatusDisplay.CssClass(order.Status)">@OrderStatusDisplay.Label(order.Status)</span>
+                        @if (order.Status == nameof(OrderStatus.Rejected))
+                        {
+                            <span class="text-danger">@order.RejectionReason</span>
+                        }
+                    </div>
+                }
+            </section>
+        }
+    }
     @if (Realtime.GuestNotice is not null && (Session.Guest is not null || Realtime.GuestSessionEnded))
     {
         <div class="alert @(Session.Guest is null ? "alert-warning" : "alert-info")" role="status">@Realtime.GuestNotice</div>
     }
-    @if (Session.Staff is not null && Realtime.StaffNotice is not null)
+    @if (Realtime.StaffNotice is not null && (Session.Staff is not null || Realtime.StaffSessionEnded))
     {
-        <div class="alert alert-info" role="status">@Realtime.StaffNotice</div>
+        <div class="alert @(Session.Staff is null ? "alert-warning" : "alert-info")" role="status">@Realtime.StaffNotice</div>
     }
     @if ((Session.Guest is not null && !Realtime.GuestConnected) ||
          (Session.Staff is not null && !Realtime.StaffConnected))

@@ -126,8 +126,8 @@ public class RestaurantHubIntegrationTests(CustomWebApplicationFactory factory) 
         await ConnectAsync(secondGuestHub);
         await ConnectAsync(otherHub);
 
-        using var response = await staff.PostAsync($"/api/Tables/{table.TableId}/close", null);
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var response = await staff.PostAsync($"/api/Tables/{table.TableId}/close?sessionId={session.SessionId}", null);
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
         Assert.Equal(session.SessionId, await NextAsync(events));
         Assert.Equal(session.SessionId, await NextAsync(secondEvents));
         await AssertNoNotificationAsync(otherEvents);
@@ -220,5 +220,98 @@ public class RestaurantHubIntegrationTests(CustomWebApplicationFactory factory) 
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromMilliseconds(500));
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => events.ReadAsync(timeout.Token).AsTask());
+    }
+
+    [Fact]
+    public async Task TableChanges_NotifyStaffAndMenuChanges_NotifyGuests()
+    {
+        using var staff = await CreateClientAsync();
+        var table = await OpenFirstTableAsync(staff);
+        using var guest = CreateAdditionalClient();
+        await AuthorizeGuestAsync(guest, table.AccessCode);
+        await using var staffHub = CreateHub(staff);
+        await using var guestHub = CreateHub(guest);
+        var tableEvents = Channel.CreateUnbounded<bool>();
+        var menuEvents = Channel.CreateUnbounded<bool>();
+        using var tableSubscription = staffHub.On(nameof(IRestaurantClient.TablesChanged), () => { tableEvents.Writer.TryWrite(true); });
+        using var menuSubscription = guestHub.On(nameof(IRestaurantClient.MenuChanged), () => { menuEvents.Writer.TryWrite(true); });
+        await ConnectAsync(staffHub);
+        await ConnectAsync(guestHub);
+
+        using var created = await staff.PostAsJsonAsync("/api/Tables", new { name = "Realtime table" });
+        created.EnsureSuccessStatusCode();
+        Assert.True(await tableEvents.Reader.ReadAsync().AsTask().WaitAsync(NotificationTimeout));
+        var item = (await GetMenuItemsAsync(staff, staff: true))[0];
+        using var changed = await staff.PatchAsJsonAsync($"/api/staff/menu/{item.Id}/availability",
+            new { isAvailable = false, version = item.Version });
+        changed.EnsureSuccessStatusCode();
+        Assert.True(await menuEvents.Reader.ReadAsync().AsTask().WaitAsync(NotificationTimeout));
+    }
+
+    [Fact]
+    public async Task RejectedOrder_NotificationContainsReasonAndOrderId()
+    {
+        using var staff = await CreateClientAsync();
+        var table = await OpenFirstTableAsync(staff);
+        using var guest = CreateAdditionalClient();
+        await AuthorizeGuestAsync(guest, table.AccessCode);
+        var order = await SubmitOrderAsync(guest, await RestaurantTestHelper.GetFirstMenuItemIdAsync(guest));
+        var sessionId = await CurrentSessionIdAsync(staff, table.TableId);
+        await using var hub = CreateHub(guest);
+        var events = Channel.CreateUnbounded<(int SessionId, int OrderId, string Status, string? Reason)>();
+        using var subscription = hub.On<int, int, string, string?>(nameof(IRestaurantClient.OrderStatusChanged),
+            (session, id, status, reason) => { events.Writer.TryWrite((session, id, status, reason)); });
+        await ConnectAsync(hub);
+        await SetStatusAsync(staff, order.Id, "Rejected", "Unavailable");
+        var notice = await events.Reader.ReadAsync().AsTask().WaitAsync(NotificationTimeout);
+        Assert.Equal(sessionId, notice.SessionId);
+        Assert.Equal(order.Id, notice.OrderId);
+        Assert.Equal("Rejected", notice.Status);
+        Assert.Equal("Unavailable", notice.Reason);
+    }
+
+    [Fact]
+    public async Task StaffLogout_RevokedTokenCannotConnectAgain()
+    {
+        using var staff = await CreateClientAsync();
+        await AuthorizeStaffAsync(staff);
+        using var otherStaff = CreateAdditionalClient();
+        await AuthorizeStaffAsync(otherStaff);
+        await using var revokedHub = CreateHub(staff);
+        await using var otherHub = CreateHub(otherStaff);
+        var disconnected = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        revokedHub.Closed += _ => { disconnected.TrySetResult(true); return Task.CompletedTask; };
+        await ConnectAsync(revokedHub);
+        await ConnectAsync(otherHub);
+        using var logout = await staff.PostAsync("/api/Auth/logout", null);
+        Assert.Equal(HttpStatusCode.NoContent, logout.StatusCode);
+        Assert.True(await disconnected.Task.WaitAsync(NotificationTimeout));
+        Assert.Equal(HubConnectionState.Connected, otherHub.State);
+        await using var retry = CreateHub(staff);
+        using var timeout = new CancellationTokenSource(NotificationTimeout);
+        var exception = await Assert.ThrowsAsync<HttpRequestException>(() => retry.StartAsync(timeout.Token));
+        Assert.Equal(HttpStatusCode.Unauthorized, exception.StatusCode);
+    }
+
+    [Fact]
+    public async Task ReconnectedGuest_CanReloadMissedChangesAndReceiveNewEvents()
+    {
+        using var staff = await CreateClientAsync();
+        var table = await OpenFirstTableAsync(staff);
+        using var guest = CreateAdditionalClient();
+        await AuthorizeGuestAsync(guest, table.AccessCode);
+        var item = (await GetMenuItemsAsync(guest))[0];
+        await using var hub = CreateHub(guest);
+        await ConnectAsync(hub);
+        await hub.StopAsync();
+        var order = await SubmitOrderAsync(guest, item.Id);
+        await SetStatusAsync(staff, order.Id, "Accepted");
+
+        var events = Observe(hub, nameof(IRestaurantClient.OrdersChanged));
+        await ConnectAsync(hub);
+        var current = Assert.Single(await GetAsync<List<OrderResponseDto>>(guest, "/api/guest/orders"));
+        Assert.Equal("Accepted", current.Status);
+        await SetStatusAsync(staff, order.Id, "Prepared");
+        Assert.Equal(await CurrentSessionIdAsync(staff, table.TableId), await NextAsync(events));
     }
 }

@@ -108,11 +108,9 @@ public class GuestSessionIntegrationTests : IntegrationTestBase
         await RestaurantTestHelper.OpenTableAsync(
             client, table.TableId);
 
-        using var closeResponse = await client.PostAsync(
-            $"/api/Tables/{table.TableId}/close",
-            null);
+        using var closeResponse = await client.PostAsync($"/api/Tables/{table.TableId}/close?sessionId={await CurrentSessionIdAsync(client, table.TableId)}", null);
 
-        Assert.Equal(HttpStatusCode.OK, closeResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, closeResponse.StatusCode);
 
         using var joinResponse = await client.PostAsJsonAsync(
             "/api/guest/sessions/join",
@@ -130,7 +128,7 @@ public class GuestSessionIntegrationTests : IntegrationTestBase
         var table = await OpenFirstTableAsync(staff);
         using var guest = CreateAdditionalClient();
         await AuthorizeGuestAsync(guest, table.AccessCode);
-        using var closed = await staff.PostAsync($"/api/Tables/{table.TableId}/close", null);
+        using var closed = await staff.PostAsync($"/api/Tables/{table.TableId}/close?sessionId={await CurrentSessionIdAsync(staff, table.TableId)}", null);
         closed.EnsureSuccessStatusCode();
         await RestaurantTestHelper.OpenTableAsync(staff, table.TableId);
         using var response = await guest.GetAsync("/api/guest/orders");
@@ -183,8 +181,8 @@ public class GuestSessionIntegrationTests : IntegrationTestBase
         await AuthorizeGuestAsync(oldGuest, table.AccessCode);
         var menuItemId = await RestaurantTestHelper.GetFirstMenuItemIdAsync(oldGuest);
         var body = new { items = new[] { new { menuItemId, quantity = 1 } } };
-        using var closed = await staff.PostAsync($"/api/Tables/{table.TableId}/close", null);
-        Assert.Equal(HttpStatusCode.OK, closed.StatusCode);
+        using var closed = await staff.PostAsync($"/api/Tables/{table.TableId}/close?sessionId={await CurrentSessionIdAsync(staff, table.TableId)}", null);
+        Assert.Equal(HttpStatusCode.NoContent, closed.StatusCode);
         using var before = await oldGuest.PostAsJsonAsync("/api/guest/orders", body);
         Assert.Equal(HttpStatusCode.Conflict, before.StatusCode);
 

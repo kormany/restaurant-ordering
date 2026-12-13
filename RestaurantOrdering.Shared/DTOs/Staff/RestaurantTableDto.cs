@@ -28,6 +28,11 @@ public class RestaurantTableDto
     public bool IsOpen { get; set; }
 
     /// <summary>
+    /// ID of the current open session, or null when closed
+    /// </summary>
+    public int? CurrentSessionId { get; set; }
+
+    /// <summary>
     /// Opening time in UTC, or null if the table is closed
     /// </summary>
     public DateTime? OpenedAt { get; set; }

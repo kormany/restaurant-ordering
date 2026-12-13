@@ -12,4 +12,8 @@ public interface IAuthService
     /// Validate staff credentials
     /// </summary>
     Task<StaffLoginResponse?> LoginAsync(StaffLoginRequest request);
+    /// <summary>
+    /// Revoke the specified staff login without affecting other logins
+    /// </summary>
+    Task LogoutAsync(Guid tokenId);
 }

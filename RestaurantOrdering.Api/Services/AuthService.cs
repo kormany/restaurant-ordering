@@ -1,3 +1,6 @@
+using Microsoft.EntityFrameworkCore;
+using RestaurantOrdering.Api.Hubs;
+using RestaurantOrdering.DataAccess.Data;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Configuration;
 using Microsoft.IdentityModel.Tokens;
@@ -19,16 +22,23 @@ public class AuthService : IAuthService
 {
     private readonly UserManager<ApplicationUser> _userManager;
     private readonly IConfiguration _configuration;
+    private readonly SignInManager<ApplicationUser> _signInManager;
+    private readonly ApplicationDbContext _context;
+    private readonly StaffConnectionRegistry _connections;
 
     /// <summary>
     /// Constructor
     /// </summary>
     public AuthService(
         UserManager<ApplicationUser> userManager,
-        IConfiguration configuration)
+        IConfiguration configuration, SignInManager<ApplicationUser> signInManager,
+        ApplicationDbContext context, StaffConnectionRegistry connections)
     {
         _userManager = userManager;
         _configuration = configuration;
+        _signInManager = signInManager;
+        _context = context;
+        _connections = connections;
     }
 
     /// <inheritdoc />
@@ -37,7 +47,7 @@ public class AuthService : IAuthService
         var user = await _userManager.FindByEmailAsync(request.Email);
 
         if (user == null ||
-            !await _userManager.CheckPasswordAsync(user, request.Password))
+            !(await _signInManager.CheckPasswordSignInAsync(user, request.Password, lockoutOnFailure: true)).Succeeded)
         {
             return null;
         }
@@ -52,12 +62,14 @@ public class AuthService : IAuthService
 
         var expiresAt = DateTime.UtcNow.AddMinutes(expirationMinutes);
 
+        var tokenId = Guid.NewGuid();
         var claims = new List<Claim>
         {
             new(ClaimTypes.NameIdentifier, user.Id),
             new(ClaimTypes.Email, user.Email!),
             new(ClaimTypes.Name, user.FullName),
-            new(ClaimTypes.Role, "Staff")
+            new(ClaimTypes.Role, "Staff"),
+            new("staff_token_id", tokenId.ToString())
         };
 
         var key = new SymmetricSecurityKey(
@@ -73,6 +85,11 @@ public class AuthService : IAuthService
             expires: expiresAt,
             signingCredentials: credentials);
 
+        // Expired login records are no longer needed. Each login has its own token.
+        await _context.StaffTokens.Where(entry => entry.ExpiresAt <= DateTime.UtcNow).ExecuteDeleteAsync();
+        _context.StaffTokens.Add(new StaffToken { Id = tokenId, ExpiresAt = expiresAt });
+        await _context.SaveChangesAsync();
+
         return new StaffLoginResponse
         {
             Token = new JwtSecurityTokenHandler().WriteToken(token),
@@ -80,5 +97,11 @@ public class AuthService : IAuthService
             Email = user.Email!,
             FullName = user.FullName
         };
+    }
+    /// <inheritdoc />
+    public async Task LogoutAsync(Guid tokenId)
+    {
+        await _context.StaffTokens.Where(token => token.Id == tokenId).ExecuteDeleteAsync();
+        _connections.Disconnect(tokenId);
     }
 }

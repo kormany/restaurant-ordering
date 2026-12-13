@@ -33,7 +33,7 @@ public class OrdersController : ControllerBase
     /// Submit an order
     /// </summary>
     /// <remarks>
-    /// Requires the Guest role. Creates an order for the open session identified by the token. Prices are calculated on the server.
+    /// Requires the Guest role. Creates an order for the open session identified by the token. Prices are calculated on the server. When an optional request ID is reused with identical items, the existing order is returned without creating a duplicate.
     /// </remarks>
     /// <param name="request">Menu item IDs, quantities and notes</param>
     /// <response code="201">Created order</response>

@@ -1,3 +1,4 @@
+using RestaurantOrdering.Api.Hubs;
 
 using Microsoft.EntityFrameworkCore;
 using RestaurantOrdering.Shared.DTOs.Guest;
@@ -16,13 +17,15 @@ namespace RestaurantOrdering.Api.Services;
 public class MenuService : IMenuService
 {
     private readonly ApplicationDbContext _context;
+    private readonly RestaurantNotifications _notifications;
 
     /// <summary>
     /// Constructor
     /// </summary>
-    public MenuService(ApplicationDbContext context)
+    public MenuService(ApplicationDbContext context, RestaurantNotifications notifications)
     {
         _context = context;
+        _notifications = notifications;
     }
 
     /// <inheritdoc />
@@ -46,6 +49,7 @@ public class MenuService : IMenuService
                         Name = item.Name,
                         Description = item.Description,
                         Price = item.Price,
+                        Version = item.Version,
                         IsAvailable = item.IsAvailable
                     })
                     .ToList()
@@ -82,6 +86,7 @@ public class MenuService : IMenuService
 
         await _context.SaveChangesAsync();
         await transaction.CommitAsync();
+        await _notifications.MenuChangedAsync();
 
         return MapToDto(item);
     }
@@ -113,6 +118,8 @@ public class MenuService : IMenuService
                 "Menu category not found.");
         }
 
+        CheckVersion(item, request.Version);
+        item.Version++;
         item.Name = request.Name.Trim();
         item.Description = request.Description?.Trim() ?? string.Empty;
         item.Price = request.Price;
@@ -121,12 +128,13 @@ public class MenuService : IMenuService
 
         await _context.SaveChangesAsync();
         await transaction.CommitAsync();
+        await _notifications.MenuChangedAsync();
 
         return MapToDto(item);
     }
 
     /// <inheritdoc />
-    public async Task DeleteMenuItemAsync(int id)
+    public async Task DeleteMenuItemAsync(int id, int version)
     {
         await using var transaction = await _context.Database.BeginTransactionAsync();
 
@@ -140,11 +148,14 @@ public class MenuService : IMenuService
                 "Menu item to remove not found.");
         }
 
+        CheckVersion(item, version);
+        item.Version++;
         item.IsDeleted = true;
         item.IsAvailable = false;
 
         await _context.SaveChangesAsync();
         await transaction.CommitAsync();
+        await _notifications.MenuChangedAsync();
     }
 
     /// <inheritdoc />
@@ -164,12 +175,21 @@ public class MenuService : IMenuService
                 "Menu item not found.");
         }
 
+        CheckVersion(item, request.Version);
+        item.Version++;
         item.IsAvailable = request.IsAvailable;
 
         await _context.SaveChangesAsync();
         await transaction.CommitAsync();
+        await _notifications.MenuChangedAsync();
 
         return MapToDto(item);
+    }
+
+    private static void CheckVersion(MenuItem item, int version)
+    {
+        if (item.Version != version)
+            throw new InvalidOperationException("The menu item has changed. Reload it before editing.");
     }
 
     private static MenuItemDto MapToDto(MenuItem item)
@@ -180,6 +200,7 @@ public class MenuService : IMenuService
             Name = item.Name,
             Description = item.Description,
             Price = item.Price,
+            Version = item.Version,
             IsAvailable = item.IsAvailable
         };
     }

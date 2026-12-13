@@ -20,6 +20,11 @@ public class StaffOrderResponseDto
     public int SessionId { get; set; }
 
     /// <summary>
+    /// Whether the table session is still open
+    /// </summary>
+    public bool IsSessionOpen { get; set; }
+
+    /// <summary>
     /// Table name
     /// </summary>
     public string TableName { get; set; } = string.Empty;

@@ -9,14 +9,17 @@ public sealed class GuestCart
 
     public IReadOnlyList<CartItem> Items => _items;
     public decimal Total => _items.Sum(item => item.Price * item.Quantity);
-    public bool CanSubmit => _items.Count > 0 && _items.All(item => item.IsAvailable) && !IsSubmitting;
+    private CreateOrderRequest? _pendingRequest;
+    public bool HasPendingRequest => _pendingRequest is not null;
+    public bool IsLocked => IsSubmitting || HasPendingRequest;
+    public bool CanSubmit => !IsSubmitting && (HasPendingRequest || (_items.Count > 0 && _items.All(item => item.IsAvailable)));
     public bool IsSubmitting { get; internal set; }
 
     public int QuantityOf(int menuItemId) => _items.Find(item => item.MenuItemId == menuItemId)?.Quantity ?? 0;
 
     public void Add(MenuItemDto menuItem)
     {
-        if (IsSubmitting || !menuItem.IsAvailable)
+        if (IsLocked || !menuItem.IsAvailable)
             return;
 
         var item = _items.Find(item => item.MenuItemId == menuItem.Id);
@@ -28,7 +31,7 @@ public sealed class GuestCart
 
     public void ChangeQuantity(CartItem item, int change)
     {
-        if (IsSubmitting || !_items.Contains(item))
+        if (IsLocked || !_items.Contains(item))
             return;
 
         var quantity = item.Quantity + change;
@@ -40,11 +43,17 @@ public sealed class GuestCart
 
     public void Remove(CartItem item)
     {
-        if (!IsSubmitting)
+        if (!IsLocked)
             _items.Remove(item);
     }
 
-    public void Clear() => _items.Clear();
+    public void Clear()
+    {
+        _items.Clear();
+        _pendingRequest = null;
+    }
+
+    public void ReleaseRequest() => _pendingRequest = null;
 
     public bool UpdateMenu(IEnumerable<MenuCategoryDto> menu)
     {
@@ -67,8 +76,9 @@ public sealed class GuestCart
         return changed;
     }
 
-    public CreateOrderRequest CreateRequest() => new()
+    public CreateOrderRequest CreateRequest() => _pendingRequest ??= new CreateOrderRequest
     {
+        RequestId = Guid.NewGuid(),
         Items = _items.Select(item => (CreateOrderItemRequest?)new CreateOrderItemRequest
         {
             MenuItemId = item.MenuItemId,

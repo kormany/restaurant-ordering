@@ -68,7 +68,8 @@ public class GuestSessionService : IGuestSessionService
         {
             new(ClaimTypes.NameIdentifier, $"guest-session-{session.Id}"),
             new(ClaimTypes.Role, "Guest"),
-            new("table_session_id", session.Id.ToString())
+            new("table_session_id", session.Id.ToString()),
+            new(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString())
         };
 
         var key = new SymmetricSecurityKey(

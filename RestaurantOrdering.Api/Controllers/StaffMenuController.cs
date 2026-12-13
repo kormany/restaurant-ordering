@@ -1,3 +1,6 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
+using System.ComponentModel.DataAnnotations;
 using RestaurantOrdering.Shared.DTOs;
 using Microsoft.AspNetCore.Http;
 
@@ -99,6 +102,7 @@ public class StaffMenuController : ControllerBase
     /// <response code="401">Missing, invalid or expired token</response>
     /// <response code="403">The token does not grant the required permissions</response>
     /// <response code="404">Requested resource not found</response>
+    /// <response code="409">The menu item version is no longer current</response>
     /// <response code="500">Unexpected server error</response>
     /// <response code="415">Unsupported media type</response>
     [HttpPut("{id:int}")]
@@ -108,6 +112,7 @@ public class StaffMenuController : ControllerBase
     [ProducesResponseType(typeof(void), 401)]
     [ProducesResponseType(typeof(void), 403)]
     [ProducesResponseType(typeof(ErrorResponse), 404)]
+    [ProducesResponseType(typeof(ErrorResponse), 409)]
     [ProducesResponseType(typeof(ProblemDetails), 500)]
     public async Task<IActionResult> UpdateMenuItem(
         int id,
@@ -125,6 +130,14 @@ public class StaffMenuController : ControllerBase
         {
             return NotFound(new ErrorResponse { Message = ex.Message });
         }
+        catch (DbUpdateConcurrencyException)
+        {
+            return Conflict(new ErrorResponse { Message = "The menu item has changed. Reload it before editing." });
+        }
+        catch (InvalidOperationException ex)
+        {
+            return Conflict(new ErrorResponse { Message = ex.Message });
+        }
     }
 
     /// <summary>
@@ -134,28 +147,41 @@ public class StaffMenuController : ControllerBase
     /// Requires the Staff role. Soft-deletes the menu item while preserving existing order data.
     /// </remarks>
     /// <param name="id">ID of the menu item to remove</param>
+    /// <param name="version">Expected item version</param>
+    /// <response code="400">Missing or invalid version</response>
     /// <response code="204">Menu item removed successfully</response>
     /// <response code="401">Missing, invalid or expired token</response>
     /// <response code="403">The token does not grant the required permissions</response>
     /// <response code="404">Requested resource not found</response>
+    /// <response code="409">The menu item version is no longer current</response>
     /// <response code="500">Unexpected server error</response>
     [HttpDelete("{id:int}")]
+    [ProducesResponseType(typeof(ErrorResponse), 400)]
     [ProducesResponseType(204)]
     [ProducesResponseType(typeof(void), 401)]
     [ProducesResponseType(typeof(void), 403)]
     [ProducesResponseType(typeof(ErrorResponse), 404)]
+    [ProducesResponseType(typeof(ErrorResponse), 409)]
     [ProducesResponseType(typeof(ProblemDetails), 500)]
-    public async Task<IActionResult> DeleteMenuItem(int id)
+    public async Task<IActionResult> DeleteMenuItem(int id, [FromQuery, BindRequired, Range(0, int.MaxValue)] int version)
     {
         try
         {
-            await _menuService.DeleteMenuItemAsync(id);
+            await _menuService.DeleteMenuItemAsync(id, version);
 
             return NoContent();
         }
         catch (KeyNotFoundException ex)
         {
             return NotFound(new ErrorResponse { Message = ex.Message });
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            return Conflict(new ErrorResponse { Message = "The menu item has changed. Reload it before editing." });
+        }
+        catch (InvalidOperationException ex)
+        {
+            return Conflict(new ErrorResponse { Message = ex.Message });
         }
     }
 
@@ -172,6 +198,7 @@ public class StaffMenuController : ControllerBase
     /// <response code="401">Missing, invalid or expired token</response>
     /// <response code="403">The token does not grant the required permissions</response>
     /// <response code="404">Requested resource not found</response>
+    /// <response code="409">The menu item version is no longer current</response>
     /// <response code="500">Unexpected server error</response>
     /// <response code="415">Unsupported media type</response>
     [HttpPatch("{id:int}/availability")]
@@ -181,6 +208,7 @@ public class StaffMenuController : ControllerBase
     [ProducesResponseType(typeof(void), 401)]
     [ProducesResponseType(typeof(void), 403)]
     [ProducesResponseType(typeof(ErrorResponse), 404)]
+    [ProducesResponseType(typeof(ErrorResponse), 409)]
     [ProducesResponseType(typeof(ProblemDetails), 500)]
     public async Task<IActionResult> UpdateAvailability(
         int id,
@@ -197,6 +225,14 @@ public class StaffMenuController : ControllerBase
         catch (KeyNotFoundException ex)
         {
             return NotFound(new ErrorResponse { Message = ex.Message });
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            return Conflict(new ErrorResponse { Message = "The menu item has changed. Reload it before editing." });
+        }
+        catch (InvalidOperationException ex)
+        {
+            return Conflict(new ErrorResponse { Message = ex.Message });
         }
     }
 }

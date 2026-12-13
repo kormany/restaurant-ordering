@@ -321,7 +321,7 @@ public class OrdersIntegrationTests : IntegrationTestBase
 
         using var unavailable = await client.PatchAsJsonAsync(
             $"/api/staff/menu/{itemId}/availability",
-            new { isAvailable = false });
+            new { isAvailable = false, version = 0 });
         unavailable.EnsureSuccessStatusCode();
 
         var table = await RestaurantTestHelper.GetFirstTableAsync(client);
@@ -365,11 +365,9 @@ public class OrdersIntegrationTests : IntegrationTestBase
 
         var guestToken = (await ReadAsync<GuestSessionJoinResponse>(joinResponse)).Token;
 
-        using var closeResponse = await client.PostAsync(
-            $"/api/Tables/{table.TableId}/close",
-            null);
+        using var closeResponse = await client.PostAsync($"/api/Tables/{table.TableId}/close?sessionId={await CurrentSessionIdAsync(client, table.TableId)}", null);
 
-        Assert.Equal(HttpStatusCode.OK, closeResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, closeResponse.StatusCode);
 
         client.DefaultRequestHeaders.Authorization =
             new System.Net.Http.Headers.AuthenticationHeaderValue(
@@ -443,7 +441,7 @@ public class OrdersIntegrationTests : IntegrationTestBase
         using var updated = await staff.PutAsJsonAsync($"/api/staff/menu/{item.Id}", new
         {
             name = "Updated test item", description = "Updated", price = (int)item.Price + 100,
-            menuCategoryId = category.Id, isAvailable = true
+            menuCategoryId = category.Id, isAvailable = true, version = item.Version
         });
         updated.EnsureSuccessStatusCode();
         // Assert
@@ -452,7 +450,7 @@ public class OrdersIntegrationTests : IntegrationTestBase
         Assert.NotEqual(item.Name, changed.Name);
         await AssertOriginalOrderAsync(guest, created.Id, item);
 
-        using var deleted = await staff.DeleteAsync($"/api/staff/menu/{item.Id}");
+        using var deleted = await staff.DeleteAsync($"/api/staff/menu/{item.Id}?version={changed.Version}");
         Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
         Assert.DoesNotContain(await GetMenuItemsAsync(staff), row => row.Id == item.Id);
         await AssertOriginalOrderAsync(guest, created.Id, item);
@@ -528,4 +526,68 @@ public class OrdersIntegrationTests : IntegrationTestBase
         Assert.Equal(summary.TotalAmount, current.CurrentSessionTotal);
     }
 
+    [Fact]
+    public async Task RetryOrder_WithSameRequestId_CreatesOnlyOneOrder()
+    {
+        using var staff = await CreateClientAsync();
+        var table = await OpenFirstTableAsync(staff);
+        using var guest = CreateAdditionalClient();
+        await AuthorizeGuestAsync(guest, table.AccessCode);
+        var item = (await GetMenuItemsAsync(guest))[0];
+        var requestId = Guid.NewGuid();
+        var body = new { requestId, items = new[] { new { menuItemId = item.Id, quantity = 2, note = "Test" } } };
+        using var first = await guest.PostAsJsonAsync("/api/guest/orders", body);
+        Assert.Equal(HttpStatusCode.Created, first.StatusCode);
+        var created = await ReadAsync<OrderResponseDto>(first);
+        // Retry must still work when the item is no longer available.
+        using var unavailable = await staff.PatchAsJsonAsync($"/api/staff/menu/{item.Id}/availability",
+            new { isAvailable = false, version = item.Version });
+        unavailable.EnsureSuccessStatusCode();
+        using var retry = await guest.PostAsJsonAsync("/api/guest/orders", body);
+        var repeated = await ReadAsync<OrderResponseDto>(retry);
+        Assert.Equal(created.Id, repeated.Id);
+        Assert.Equal(created.TotalAmount, repeated.TotalAmount);
+        using var different = await guest.PostAsJsonAsync("/api/guest/orders",
+            new { requestId, items = new[] { new { menuItemId = item.Id, quantity = 3, note = "Test" } } });
+        Assert.Equal(HttpStatusCode.Conflict, different.StatusCode);
+        Assert.Equal(created.Id, Assert.Single(await GetAsync<List<OrderResponseDto>>(guest, "/api/guest/orders")).Id);
+    }
+
+    [Fact]
+    public async Task ParallelRetries_WithSameRequestId_CreateOnlyOneOrder()
+    {
+        using var staff = await CreateClientAsync();
+        var table = await OpenFirstTableAsync(staff);
+        using var guest = CreateAdditionalClient();
+        using var secondGuest = CreateAdditionalClient();
+        await AuthorizeGuestAsync(guest, table.AccessCode);
+        await AuthorizeGuestAsync(secondGuest, table.AccessCode);
+        var item = (await GetMenuItemsAsync(guest))[0];
+        var body = new { requestId = Guid.NewGuid(), items = new[] { new { menuItemId = item.Id, quantity = 1 } } };
+        var firstTask = guest.PostAsJsonAsync("/api/guest/orders", body);
+        var secondTask = secondGuest.PostAsJsonAsync("/api/guest/orders", body);
+        await Task.WhenAll(firstTask, secondTask);
+        using var first = await firstTask;
+        using var second = await secondTask;
+        Assert.Equal((await ReadAsync<OrderResponseDto>(first)).Id, (await ReadAsync<OrderResponseDto>(second)).Id);
+        Assert.Single(await GetAsync<List<OrderResponseDto>>(guest, "/api/guest/orders"));
+    }
+
+    [Fact]
+    public async Task Orders_AreReturnedInSubmissionOrder()
+    {
+        using var staff = await CreateClientAsync();
+        var table = await OpenFirstTableAsync(staff);
+        using var guest = CreateAdditionalClient();
+        await AuthorizeGuestAsync(guest, table.AccessCode);
+        var item = (await GetMenuItemsAsync(guest))[0];
+        var first = await SubmitOrderAsync(guest, item.Id);
+        var second = await SubmitOrderAsync(guest, item.Id);
+        var third = await SubmitOrderAsync(guest, item.Id);
+        var expected = new[] { first.Id, second.Id, third.Id };
+        var guestOrders = await GetAsync<List<OrderResponseDto>>(guest, "/api/guest/orders");
+        var staffOrders = await GetAsync<List<StaffOrderResponseDto>>(staff, "/api/staff/orders");
+        Assert.Equal(expected, guestOrders.Select(order => order.Id));
+        Assert.Equal(expected, staffOrders.Select(order => order.Id));
+    }
 }

@@ -28,5 +28,5 @@ public interface ITableService
     /// <summary>
     /// Close a table
     /// </summary>
-    Task<bool> CloseTableAsync(int restaurantTableId);
+    Task CloseTableAsync(int restaurantTableId, int sessionId);
 }

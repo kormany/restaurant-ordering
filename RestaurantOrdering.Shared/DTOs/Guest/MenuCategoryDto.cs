@@ -54,6 +54,11 @@ public class MenuItemDto
     public decimal Price { get; set; }
 
     /// <summary>
+    /// Version used to detect stale staff edits
+    /// </summary>
+    public int Version { get; set; }
+
+    /// <summary>
     /// Whether the menu item is currently available to order
     /// </summary>
     public bool IsAvailable { get; set; }

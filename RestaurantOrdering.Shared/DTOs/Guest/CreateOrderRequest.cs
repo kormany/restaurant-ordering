@@ -8,6 +8,11 @@ namespace RestaurantOrdering.Shared.DTOs.Guest;
 public class CreateOrderRequest
 {
     /// <summary>
+    /// Optional unique request ID. Reuse it to safely retry the same order within the session.
+    /// </summary>
+    public Guid? RequestId { get; set; }
+
+    /// <summary>
     /// List of items to order, containing at least one item
     /// </summary>
     public List<CreateOrderItemRequest?>? Items { get; set; } = new();
