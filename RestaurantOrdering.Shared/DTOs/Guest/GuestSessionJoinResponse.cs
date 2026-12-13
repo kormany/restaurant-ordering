@@ -1,6 +1,6 @@
 using System;
 
-namespace RestaurantOrdering.Api.DTOs.Guest;
+namespace RestaurantOrdering.Shared.DTOs.Guest;
 
 /// <summary>
 /// Session join result and guest token

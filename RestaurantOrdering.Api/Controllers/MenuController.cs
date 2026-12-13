@@ -1,4 +1,4 @@
-using RestaurantOrdering.Api.DTOs.Guest;
+using RestaurantOrdering.Shared.DTOs.Guest;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using RestaurantOrdering.Api.Services;

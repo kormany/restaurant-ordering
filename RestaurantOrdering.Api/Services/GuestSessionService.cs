@@ -1,7 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.IdentityModel.Tokens;
-using RestaurantOrdering.Api.DTOs.Guest;
+using RestaurantOrdering.Shared.DTOs.Guest;
 using RestaurantOrdering.DataAccess.Data;
 using System;
 using System.Collections.Generic;

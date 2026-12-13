@@ -1,7 +1,7 @@
 
 using System.ComponentModel.DataAnnotations;
 
-namespace RestaurantOrdering.Api.DTOs.Staff;
+namespace RestaurantOrdering.Shared.DTOs.Staff;
 
 /// <summary>
 /// Target order status

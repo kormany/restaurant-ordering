@@ -2,4 +2,5 @@
   <Project Path="RestaurantOrdering.Api/RestaurantOrdering.Api.csproj" />
   <Project Path="RestaurantOrdering.DataAccess/RestaurantOrdering.DataAccess.csproj" />
   <Project Path="RestaurantOrdering.Tests/RestaurantOrdering.Tests.csproj" />
+  <Project Path="RestaurantOrdering.Shared/RestaurantOrdering.Shared.csproj" />
 </Solution>

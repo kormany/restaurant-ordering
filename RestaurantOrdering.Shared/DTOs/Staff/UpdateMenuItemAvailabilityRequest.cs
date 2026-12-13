@@ -1,5 +1,5 @@
 using System.Text.Json.Serialization;
-namespace RestaurantOrdering.Api.DTOs.Staff;
+namespace RestaurantOrdering.Shared.DTOs.Staff;
 
 /// <summary>
 /// New availability status of the menu item

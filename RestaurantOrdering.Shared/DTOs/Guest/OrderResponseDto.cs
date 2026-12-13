@@ -2,7 +2,7 @@
 using System;
 using System.Collections.Generic;
 
-namespace RestaurantOrdering.Api.DTOs.Guest;
+namespace RestaurantOrdering.Shared.DTOs.Guest;
 
 /// <summary>
 /// Order details for guests

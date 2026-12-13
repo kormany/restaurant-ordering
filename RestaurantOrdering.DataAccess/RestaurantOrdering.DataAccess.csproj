@@ -22,4 +22,8 @@
     </PackageReference>
   </ItemGroup>
 
+  <ItemGroup>
+    <ProjectReference Include="..\RestaurantOrdering.Shared\RestaurantOrdering.Shared.csproj" />
+  </ItemGroup>
+
 </Project>

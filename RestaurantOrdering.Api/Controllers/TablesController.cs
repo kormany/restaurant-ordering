@@ -1,9 +1,9 @@
-using RestaurantOrdering.Api.DTOs;
+using RestaurantOrdering.Shared.DTOs;
 
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
-using RestaurantOrdering.Api.DTOs.Staff;
+using RestaurantOrdering.Shared.DTOs.Staff;
 using RestaurantOrdering.Api.Services;
 using System;
 using System.Collections.Generic;

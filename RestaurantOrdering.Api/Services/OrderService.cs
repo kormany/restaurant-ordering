@@ -1,8 +1,8 @@
 using Microsoft.EntityFrameworkCore;
-using RestaurantOrdering.Api.DTOs.Guest;
-using RestaurantOrdering.Api.DTOs.Staff;
+using RestaurantOrdering.Shared.DTOs.Guest;
+using RestaurantOrdering.Shared.DTOs.Staff;
 using RestaurantOrdering.DataAccess.Data;
-using RestaurantOrdering.DataAccess.Enums;
+using RestaurantOrdering.Shared.Enums;
 using RestaurantOrdering.DataAccess.Models;
 using System;
 using System.Collections.Generic;

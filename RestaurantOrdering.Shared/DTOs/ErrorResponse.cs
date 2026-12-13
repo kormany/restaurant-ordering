@@ -1,4 +1,4 @@
-namespace RestaurantOrdering.Api.DTOs;
+namespace RestaurantOrdering.Shared.DTOs;
 
 /// <summary>
 /// API error or operation result message

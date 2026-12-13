@@ -1,6 +1,6 @@
 
 using Microsoft.EntityFrameworkCore;
-using RestaurantOrdering.Api.DTOs.Staff;
+using RestaurantOrdering.Shared.DTOs.Staff;
 using RestaurantOrdering.DataAccess.Data;
 using RestaurantOrdering.DataAccess.Models;
 using System;
@@ -47,7 +47,7 @@ public class TableService : ITableService
                     .Where(session => session.IsOpen)
                     .SelectMany(session => session.Orders)
                     .Where(order =>
-                        order.Status != RestaurantOrdering.DataAccess.Enums.OrderStatus.Rejected)
+                        order.Status != RestaurantOrdering.Shared.Enums.OrderStatus.Rejected)
                     .Select(order => (decimal?)order.TotalAmount)
                     .Sum() ?? 0m
             })
@@ -178,8 +178,8 @@ public class TableService : ITableService
         }
 
         var hasUnfinishedOrders = session.Orders.Any(order =>
-            order.Status != RestaurantOrdering.DataAccess.Enums.OrderStatus.Served &&
-            order.Status != RestaurantOrdering.DataAccess.Enums.OrderStatus.Rejected);
+            order.Status != RestaurantOrdering.Shared.Enums.OrderStatus.Served &&
+            order.Status != RestaurantOrdering.Shared.Enums.OrderStatus.Rejected);
 
         if (hasUnfinishedOrders)
         {

@@ -1,6 +1,6 @@
 
-using RestaurantOrdering.Api.DTOs.Guest;
-using RestaurantOrdering.Api.DTOs.Staff;
+using RestaurantOrdering.Shared.DTOs.Guest;
+using RestaurantOrdering.Shared.DTOs.Staff;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 

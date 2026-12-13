@@ -1,4 +1,4 @@
-using RestaurantOrdering.DataAccess.Enums;
+using RestaurantOrdering.Shared.Enums;
 using System;
 using System.Collections.Generic;
 

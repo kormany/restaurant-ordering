@@ -13,7 +13,7 @@ using System;
 using System.Text;
 using Microsoft.OpenApi;
 using Microsoft.AspNetCore.Mvc;
-using RestaurantOrdering.Api.DTOs;
+using RestaurantOrdering.Shared.DTOs;
 using RestaurantOrdering.Api.Infrastructure;
 using Microsoft.Extensions.Hosting;
 
@@ -72,6 +72,7 @@ public class Program
         builder.Services.AddSwaggerGen(options =>
         {
             options.IncludeXmlComments(Path.Combine(AppContext.BaseDirectory, "RestaurantOrdering.Api.xml"));
+            options.IncludeXmlComments(Path.Combine(AppContext.BaseDirectory, "RestaurantOrdering.Shared.xml"));
             options.SwaggerDoc("v1", new OpenApiInfo
             {
                 Title = "RestaurantOrdering API",

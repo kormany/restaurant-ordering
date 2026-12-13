@@ -1,4 +1,4 @@
-namespace RestaurantOrdering.Api.DTOs.Guest;
+namespace RestaurantOrdering.Shared.DTOs.Guest;
 
 /// <summary>
 /// Session join request

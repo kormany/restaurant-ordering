@@ -1,7 +1,7 @@
 
-using RestaurantOrdering.Api.DTOs.Guest;
-using RestaurantOrdering.Api.DTOs.Staff;
-using RestaurantOrdering.DataAccess.Enums;
+using RestaurantOrdering.Shared.DTOs.Guest;
+using RestaurantOrdering.Shared.DTOs.Staff;
+using RestaurantOrdering.Shared.Enums;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 

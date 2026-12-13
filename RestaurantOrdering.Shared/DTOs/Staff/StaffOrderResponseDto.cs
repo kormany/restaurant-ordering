@@ -2,7 +2,7 @@
 using System;
 using System.Collections.Generic;
 
-namespace RestaurantOrdering.Api.DTOs.Staff;
+namespace RestaurantOrdering.Shared.DTOs.Staff;
 
 /// <summary>
 /// Order details for staff

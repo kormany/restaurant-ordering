@@ -23,6 +23,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\RestaurantOrdering.Shared\RestaurantOrdering.Shared.csproj" />
     <ProjectReference Include="..\RestaurantOrdering.DataAccess\RestaurantOrdering.DataAccess.csproj" />
   </ItemGroup>
 

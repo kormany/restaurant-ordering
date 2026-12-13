@@ -1,4 +1,4 @@
-using RestaurantOrdering.Api.DTOs.Guest;
+using RestaurantOrdering.Shared.DTOs.Guest;
 using System.Threading.Tasks;
 
 namespace RestaurantOrdering.Api.Services;

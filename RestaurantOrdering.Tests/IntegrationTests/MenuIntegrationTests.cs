@@ -1,4 +1,4 @@
-using RestaurantOrdering.Api.DTOs.Guest;
+using RestaurantOrdering.Shared.DTOs.Guest;
 using System.Net;
 using System.Net.Http.Json;
 using RestaurantOrdering.Tests.TestInfrastructure;

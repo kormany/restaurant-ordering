@@ -1,6 +1,6 @@
 using System.Net.Http.Json;
-using RestaurantOrdering.Api.DTOs.Guest;
-using RestaurantOrdering.Api.DTOs.Staff;
+using RestaurantOrdering.Shared.DTOs.Guest;
+using RestaurantOrdering.Shared.DTOs.Staff;
 
 namespace RestaurantOrdering.Tests.TestInfrastructure;
 

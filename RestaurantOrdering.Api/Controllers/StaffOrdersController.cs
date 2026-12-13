@@ -1,10 +1,10 @@
-using RestaurantOrdering.Api.DTOs;
+using RestaurantOrdering.Shared.DTOs;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using RestaurantOrdering.Api.DTOs.Staff;
+using RestaurantOrdering.Shared.DTOs.Staff;
 using RestaurantOrdering.Api.Services;
-using RestaurantOrdering.DataAccess.Enums;
+using RestaurantOrdering.Shared.Enums;
 using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;

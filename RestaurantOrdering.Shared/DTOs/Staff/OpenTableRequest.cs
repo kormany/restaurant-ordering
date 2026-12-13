@@ -1,4 +1,4 @@
-namespace RestaurantOrdering.Api.DTOs.Staff;
+namespace RestaurantOrdering.Shared.DTOs.Staff;
 
 /// <summary>
 /// Table opening request

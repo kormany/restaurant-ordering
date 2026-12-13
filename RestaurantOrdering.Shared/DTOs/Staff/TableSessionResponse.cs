@@ -1,6 +1,6 @@
 using System;
 
-namespace RestaurantOrdering.Api.DTOs.Staff;
+namespace RestaurantOrdering.Shared.DTOs.Staff;
 
 /// <summary>
 /// Session of the opened table
