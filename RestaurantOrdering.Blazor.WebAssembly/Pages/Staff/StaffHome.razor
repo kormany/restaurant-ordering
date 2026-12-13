@@ -9,38 +9,260 @@
 {
     <div class="alert alert-danger" role="alert">@_error</div>
 }
+@if (_success is not null)
+{
+    <div class="alert alert-success" role="status">@_success</div>
+}
 @if (Session.Staff is { } staff)
 {
-    <section class="panel mb-4">
-        <h2>Üdvözlünk, @staff.FullName!</h2>
-        <p>@staff.Email</p>
-        <button class="btn btn-outline-primary" @onclick="RefreshAsync" disabled="@_busy">Frissítés</button>
-        <button class="btn btn-outline-secondary" @onclick="Logout" disabled="@_busy">Kijelentkezés</button>
+    <section class="panel mb-3 d-flex flex-wrap justify-content-between align-items-center gap-3">
+        <div>
+            <h2 class="mb-1">@staff.FullName</h2>
+            <div class="text-muted">@staff.Email</div>
+        </div>
+        <div class="d-flex flex-wrap gap-2">
+            <button type="button" class="btn btn-outline-primary" @onclick="RefreshAsync" disabled="@_busy">Frissítés</button>
+            <button type="button" class="btn btn-outline-secondary" @onclick="Logout" disabled="@_busy">Kijelentkezés</button>
+        </div>
     </section>
-    <h2>Asztalok</h2>
+    <nav class="d-flex flex-wrap gap-2 mb-4" aria-label="Személyzeti funkciók">
+        <button type="button" class="@ViewClass(StaffView.Orders)" @onclick="() => SwitchViewAsync(StaffView.Orders)" disabled="@_busy">Rendelések</button>
+        <button type="button" class="@ViewClass(StaffView.Tables)" @onclick="() => SwitchViewAsync(StaffView.Tables)" disabled="@_busy">Asztalok</button>
+        <button type="button" class="@ViewClass(StaffView.Menu)" @onclick="() => SwitchViewAsync(StaffView.Menu)" disabled="@_busy">Étlapkezelés</button>
+    </nav>
     @if (_busy)
     {
-        <p role="status">Betöltés…</p>
+        <p role="status" class="text-muted">Művelet folyamatban…</p>
     }
-    else if (_tables.Count == 0)
+    @if (!_loaded)
     {
-        <p>Nincs megjeleníthető asztal.</p>
+        @if (!_busy)
+        {
+            <p>Az adatok nem elérhetők. Próbáld meg a frissítést.</p>
+        }
+    }
+    else if (_view == StaffView.Orders)
+    {
+        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+            <h2 class="mb-0">Rendelések</h2>
+            <div class="d-flex align-items-center gap-2">
+                <label for="order-filter" class="form-label mb-0">Állapot</label>
+                <select id="order-filter" class="form-select" value="@_statusFilter" @onchange="FilterChangedAsync" disabled="@_busy">
+                    <option value="">Mind</option>
+                    <option value="Submitted">Leadott</option>
+                    <option value="Accepted">Elfogadott</option>
+                    <option value="Prepared">Elkészült</option>
+                    <option value="Served">Felszolgált</option>
+                    <option value="Rejected">Elutasított</option>
+                </select>
+            </div>
+        </div>
+        @if (_orders.Count == 0)
+        {
+            <p>Nincs a szűrésnek megfelelő rendelés.</p>
+        }
+        @foreach (var order in _orders)
+        {
+            <article class="panel mb-3" @key="order.Id">
+                <div class="d-flex flex-wrap justify-content-between align-items-start gap-2">
+                    <div>
+                        <h3>#@order.Id – @order.TableName</h3>
+                        <p class="text-muted mb-2">@LocalTime(order.CreatedAt)</p>
+                    </div>
+                    <span class="badge @OrderStatusDisplay.CssClass(order.Status)">@OrderStatusDisplay.Label(order.Status)</span>
+                </div>
+                <div class="table-responsive">
+                    <table class="table table-sm align-middle">
+                        <thead><tr><th>Tétel</th><th>Mennyiség</th><th>Egységár</th><th>Összeg</th></tr></thead>
+                        <tbody>
+                        @foreach (var item in order.Items)
+                        {
+                            <tr>
+                                <td>@item.ItemName
+                                    @if (!string.IsNullOrWhiteSpace(item.Note))
+                                    {
+                                        <div class="text-muted staff-note">Megjegyzés: @item.Note</div>
+                                    }
+                                </td>
+                                <td>@item.Quantity</td><td>@Money(item.UnitPrice)</td><td>@Money(item.Subtotal)</td>
+                            </tr>
+                        }
+                        </tbody>
+                    </table>
+                </div>
+                <p class="fw-bold">Végösszeg: @Money(order.TotalAmount)</p>
+                @if (order.Status == "Rejected")
+                {
+                    <p class="text-danger staff-note">Elutasítás oka: @order.RejectionReason</p>
+                }
+                @if (order.Status == "Submitted")
+                {
+                    @if (_rejectOrderId == order.Id)
+                    {
+                        <form @onsubmit="() => RejectAsync(order.Id)" @onsubmit:preventDefault>
+                            <fieldset disabled="@_busy">
+                                <label class="form-label" for="rejection-reason">Elutasítás indoka</label>
+                                <textarea id="rejection-reason" class="form-control mb-2" rows="2" maxlength="500" required @bind="_rejectionReason"></textarea>
+                                <button type="submit" class="btn btn-danger">Elutasítás megerősítése</button>
+                                <button type="button" class="btn btn-outline-secondary" @onclick="CancelRejection">Mégse</button>
+                            </fieldset>
+                        </form>
+                    }
+                    else
+                    {
+                        <button type="button" class="btn btn-success" @onclick='() => ChangeStatusAsync(order.Id, "Accepted")' disabled="@_busy">Elfogadás</button>
+                        <button type="button" class="btn btn-outline-danger" @onclick="() => BeginRejection(order.Id)" disabled="@_busy">Elutasítás</button>
+                    }
+                }
+                else if (order.Status == "Accepted")
+                {
+                    <button type="button" class="btn btn-primary" @onclick='() => ChangeStatusAsync(order.Id, "Prepared")' disabled="@_busy">Elkészült</button>
+                }
+                else if (order.Status == "Prepared")
+                {
+                    <button type="button" class="btn btn-success" @onclick='() => ChangeStatusAsync(order.Id, "Served")' disabled="@_busy">Felszolgált</button>
+                }
+            </article>
+        }
+    }
+    else if (_view == StaffView.Tables)
+    {
+        <h2>Asztalok</h2>
+        <section class="panel mb-3">
+            <h3>Új asztal</h3>
+            <form @onsubmit="CreateTableAsync" @onsubmit:preventDefault>
+                <fieldset disabled="@_busy" class="d-flex flex-wrap align-items-end gap-2">
+                    <div>
+                        <label for="table-name" class="form-label">Név vagy sorszám</label>
+                        <input id="table-name" class="form-control" @bind="_tableName" maxlength="50" required />
+                    </div>
+                    <button type="submit" class="btn btn-primary">Létrehozás</button>
+                </fieldset>
+            </form>
+        </section>
+        @if (_tables.Count == 0)
+        {
+            <p>Nincs megjeleníthető asztal.</p>
+        }
+        else
+        {
+            <div class="panel table-responsive">
+                <table class="table align-middle mb-0">
+                    <thead><tr><th>Asztal</th><th>Asztalkód</th><th>Állapot</th><th>Fogyasztás</th><th>Művelet</th></tr></thead>
+                    <tbody>
+                    @foreach (var table in _tables)
+                    {
+                        <tr @key="table.Id">
+                            <td>@table.Name</td><td><code>@table.AccessCode</code></td>
+                            <td>
+                                <span class="badge @(table.IsOpen ? "bg-success" : "bg-secondary")">@(table.IsOpen ? "Nyitott" : "Zárt")</span>
+                                @if (table.OpenedAt is { } openedAt)
+                                {
+                                    <div class="small text-muted">@LocalTime(openedAt)</div>
+                                }
+                            </td>
+                            <td>@Money(table.CurrentSessionTotal)</td>
+                            <td>
+                                @if (!table.IsOpen)
+                                {
+                                    <button type="button" class="btn btn-sm btn-success" @onclick="() => OpenTableAsync(table.Id)" disabled="@_busy">Megnyitás</button>
+                                }
+                                else if (_closeTableId == table.Id)
+                                {
+                                    <div class="small mb-1">Fizetés megtörtént?</div>
+                                    <button type="button" class="btn btn-sm btn-danger" @onclick="() => CloseTableAsync(table.Id)" disabled="@_busy">Lezárás megerősítése</button>
+                                    <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="CancelClose" disabled="@_busy">Mégse</button>
+                                }
+                                else
+                                {
+                                    <button type="button" class="btn btn-sm btn-outline-danger" @onclick="() => BeginClose(table.Id)" disabled="@_busy">Lezárás</button>
+                                }
+                            </td>
+                        </tr>
+                    }
+                    </tbody>
+                </table>
+            </div>
+        }
     }
     else
     {
-        <div class="table-responsive">
-            <table class="table align-middle">
-                <thead><tr><th>Asztal</th><th>Kód</th><th>Állapot</th><th>Fogyasztás</th></tr></thead>
-                <tbody>
-                    @foreach (var table in _tables)
-                    {
-                        <tr><td>@table.Name</td><td><code>@table.AccessCode</code></td>
-                            <td>@(table.IsOpen ? "Nyitott" : "Zárt")</td>
-                            <td>@table.CurrentSessionTotal.ToString("0") Ft</td></tr>
-                    }
-                </tbody>
-            </table>
+        <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+            <h2 class="mb-0">Étlapkezelés</h2>
+            <button type="button" class="btn btn-primary" @onclick="BeginCreateItem" disabled="@(_busy || _menu.Count == 0)">Új tétel</button>
         </div>
+        @if (_editItem is { } edit)
+        {
+            <section class="panel mb-4">
+                <h3>@(edit.Id is null ? "Új tétel" : "Tétel szerkesztése")</h3>
+                <form @onsubmit="SaveItemAsync" @onsubmit:preventDefault>
+                    <fieldset disabled="@_busy">
+                        <label for="item-name" class="form-label">Név</label>
+                        <input id="item-name" class="form-control mb-3" @bind="edit.Name" maxlength="150" required />
+                        <label for="item-description" class="form-label">Leírás</label>
+                        <textarea id="item-description" class="form-control mb-3" @bind="edit.Description" rows="3" maxlength="1000"></textarea>
+                        <div class="row">
+                            <div class="col-md-6 mb-3">
+                                <label for="item-category" class="form-label">Kategória</label>
+                                <select id="item-category" class="form-select" @bind="edit.CategoryId" required>
+                                    @foreach (var category in _menu)
+                                    {
+                                        <option value="@category.Id">@category.Name</option>
+                                    }
+                                </select>
+                            </div>
+                            <div class="col-md-6 mb-3">
+                                <label for="item-price" class="form-label">Ár (Ft)</label>
+                                <input id="item-price" type="number" min="1" max="2147483647" step="1" class="form-control" @bind="edit.Price" required />
+                            </div>
+                        </div>
+                        @if (edit.Id is not null)
+                        {
+                            <div class="form-check mb-3">
+                                <input id="item-available" type="checkbox" class="form-check-input" @bind="edit.IsAvailable" />
+                                <label class="form-check-label" for="item-available">Rendelhető</label>
+                            </div>
+                        }
+                        <button type="submit" class="btn btn-primary">Mentés</button>
+                        <button type="button" class="btn btn-outline-secondary" @onclick="CancelItemEdit">Mégse</button>
+                    </fieldset>
+                </form>
+            </section>
+        }
+        @foreach (var category in _menu)
+        {
+            <section class="panel mb-3" @key="category.Id">
+                <h3>@category.Name</h3>
+                @if (category.Items.Count == 0)
+                {
+                    <p class="text-muted mb-0">A kategória üres.</p>
+                }
+                @foreach (var item in category.Items)
+                {
+                    <div class="staff-menu-item" @key="item.Id">
+                        <div class="staff-menu-details">
+                            <h4>@item.Name</h4>
+                            <p class="text-muted staff-note mb-1">@item.Description</p>
+                            <span class="fw-bold">@Money(item.Price)</span>
+                            <span class="badge @(item.IsAvailable ? "bg-success" : "bg-secondary")">@(item.IsAvailable ? "Rendelhető" : "Nem rendelhető")</span>
+                        </div>
+                        <div class="d-flex flex-wrap gap-2 align-items-start">
+                            @if (_deleteItemId == item.Id)
+                            {
+                                <button type="button" class="btn btn-sm btn-danger" @onclick="() => DeleteItemAsync(item.Id)" disabled="@_busy">Törlés megerősítése</button>
+                                <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="CancelDelete" disabled="@_busy">Mégse</button>
+                            }
+                            else
+                            {
+                                <button type="button" class="btn btn-sm btn-outline-primary" @onclick="() => BeginEditItem(category.Id, item)" disabled="@_busy">Szerkesztés</button>
+                                <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => ToggleAvailabilityAsync(item)" disabled="@_busy">@(item.IsAvailable ? "Elérhetetlenné tétel" : "Elérhetővé tétel")</button>
+                                <button type="button" class="btn btn-sm btn-outline-danger" @onclick="() => BeginDelete(item.Id)" disabled="@_busy">Törlés</button>
+                            }
+                        </div>
+                    </div>
+                }
+            </section>
+        }
     }
 }
 else
@@ -48,61 +270,13 @@ else
     <section class="panel form-panel">
         <h2>Bejelentkezés</h2>
         <form @onsubmit="LoginAsync" @onsubmit:preventDefault>
-            <label class="form-label" for="email">Email-cím</label>
-            <input id="email" class="form-control mb-3" type="email" @bind="_email" required autocomplete="username" />
-            <label class="form-label" for="password">Jelszó</label>
-            <input id="password" class="form-control mb-3" type="password" @bind="_password" required autocomplete="current-password" />
-            <button class="btn btn-primary" type="submit" disabled="@_busy">@(_busy ? "Bejelentkezés…" : "Bejelentkezés")</button>
+            <fieldset disabled="@_busy">
+                <label class="form-label" for="email">Email-cím</label>
+                <input id="email" class="form-control mb-3" type="email" @bind="_email" required autocomplete="username" />
+                <label class="form-label" for="password">Jelszó</label>
+                <input id="password" class="form-control mb-3" type="password" @bind="_password" required autocomplete="current-password" />
+                <button class="btn btn-primary" type="submit">@(_busy ? "Bejelentkezés…" : "Bejelentkezés")</button>
+            </fieldset>
         </form>
     </section>
-}
-
-@code {
-    private string _email = string.Empty;
-    private string _password = string.Empty;
-    private string? _error;
-    private bool _busy;
-    private List<RestaurantTableDto> _tables = [];
-
-    protected override async Task OnInitializedAsync()
-    {
-        if (Session.Staff is not null)
-            await RefreshAsync();
-    }
-
-    private async Task LoginAsync()
-    {
-        if (_busy) return;
-        _busy = true;
-        _error = null;
-        try
-        {
-            await Authentication.LoginAsync(_email, _password);
-            _tables = await StaffApi.GetTablesAsync();
-        }
-        catch (HttpRequestException exception) { _error = exception.Message; }
-        finally
-        {
-            _password = string.Empty;
-            _busy = false;
-        }
-    }
-
-    private async Task RefreshAsync()
-    {
-        if (_busy) return;
-        _busy = true;
-        _error = null;
-        try { _tables = await StaffApi.GetTablesAsync(); }
-        catch (HttpRequestException exception) { _error = exception.Message; }
-        finally { _busy = false; }
-    }
-
-    private void Logout()
-    {
-        Authentication.Logout();
-        _tables.Clear();
-        _password = string.Empty;
-        _error = null;
-    }
 }

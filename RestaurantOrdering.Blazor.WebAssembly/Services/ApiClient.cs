@@ -10,10 +10,20 @@ public class ApiClient(HttpClient httpClient)
     public Task<T> GetAsync<T>(string path, string? token = null)
         => SendAsync<T>(HttpMethod.Get, path, null, token);
 
-    public Task<T> PostAsync<T>(string path, object body, string? token = null)
+    public Task<T> PostAsync<T>(string path, object? body, string? token = null)
         => SendAsync<T>(HttpMethod.Post, path, body, token);
 
-    private async Task<T> SendAsync<T>(HttpMethod method, string path, object? body, string? token)
+    public Task<T> PutAsync<T>(string path, object body, string? token = null)
+        => SendAsync<T>(HttpMethod.Put, path, body, token);
+
+    public Task<T> PatchAsync<T>(string path, object body, string? token = null)
+        => SendAsync<T>(HttpMethod.Patch, path, body, token);
+
+    public Task<bool> DeleteAsync(string path, string? token = null)
+        => SendAsync<bool>(HttpMethod.Delete, path, null, token, static _ => Task.FromResult(true));
+
+    private async Task<T> SendAsync<T>(HttpMethod method, string path, object? body, string? token,
+        Func<HttpResponseMessage, Task<T>>? readResponse = null)
     {
         using var request = new HttpRequestMessage(method, path);
         if (body is not null)
@@ -26,6 +36,9 @@ public class ApiClient(HttpClient httpClient)
             using var response = await httpClient.SendAsync(request);
             if (!response.IsSuccessStatusCode)
                 throw new HttpRequestException(GetErrorMessage(response.StatusCode), null, response.StatusCode);
+
+            if (readResponse is not null)
+                return await readResponse(response);
 
             var result = await response.Content.ReadFromJsonAsync<T>();
             return result is null
