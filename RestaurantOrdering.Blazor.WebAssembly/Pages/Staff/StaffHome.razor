@@ -1,0 +1,108 @@
+@page "/staff"
+@inject AuthenticationService Authentication
+@inject SessionState Session
+@inject StaffService StaffApi
+<PageTitle>Személyzeti felület</PageTitle>
+
+<h1>Személyzeti felület</h1>
+@if (_error is not null)
+{
+    <div class="alert alert-danger" role="alert">@_error</div>
+}
+@if (Session.Staff is { } staff)
+{
+    <section class="panel mb-4">
+        <h2>Üdvözlünk, @staff.FullName!</h2>
+        <p>@staff.Email</p>
+        <button class="btn btn-outline-primary" @onclick="RefreshAsync" disabled="@_busy">Frissítés</button>
+        <button class="btn btn-outline-secondary" @onclick="Logout" disabled="@_busy">Kijelentkezés</button>
+    </section>
+    <h2>Asztalok</h2>
+    @if (_busy)
+    {
+        <p role="status">Betöltés…</p>
+    }
+    else if (_tables.Count == 0)
+    {
+        <p>Nincs megjeleníthető asztal.</p>
+    }
+    else
+    {
+        <div class="table-responsive">
+            <table class="table align-middle">
+                <thead><tr><th>Asztal</th><th>Kód</th><th>Állapot</th><th>Fogyasztás</th></tr></thead>
+                <tbody>
+                    @foreach (var table in _tables)
+                    {
+                        <tr><td>@table.Name</td><td><code>@table.AccessCode</code></td>
+                            <td>@(table.IsOpen ? "Nyitott" : "Zárt")</td>
+                            <td>@table.CurrentSessionTotal.ToString("0") Ft</td></tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+}
+else
+{
+    <section class="panel form-panel">
+        <h2>Bejelentkezés</h2>
+        <form @onsubmit="LoginAsync" @onsubmit:preventDefault>
+            <label class="form-label" for="email">Email-cím</label>
+            <input id="email" class="form-control mb-3" type="email" @bind="_email" required autocomplete="username" />
+            <label class="form-label" for="password">Jelszó</label>
+            <input id="password" class="form-control mb-3" type="password" @bind="_password" required autocomplete="current-password" />
+            <button class="btn btn-primary" type="submit" disabled="@_busy">@(_busy ? "Bejelentkezés…" : "Bejelentkezés")</button>
+        </form>
+    </section>
+}
+
+@code {
+    private string _email = string.Empty;
+    private string _password = string.Empty;
+    private string? _error;
+    private bool _busy;
+    private List<RestaurantTableDto> _tables = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Session.Staff is not null)
+            await RefreshAsync();
+    }
+
+    private async Task LoginAsync()
+    {
+        if (_busy) return;
+        _busy = true;
+        _error = null;
+        try
+        {
+            await Authentication.LoginAsync(_email, _password);
+            _tables = await StaffApi.GetTablesAsync();
+        }
+        catch (HttpRequestException exception) { _error = exception.Message; }
+        finally
+        {
+            _password = string.Empty;
+            _busy = false;
+        }
+    }
+
+    private async Task RefreshAsync()
+    {
+        if (_busy) return;
+        _busy = true;
+        _error = null;
+        try { _tables = await StaffApi.GetTablesAsync(); }
+        catch (HttpRequestException exception) { _error = exception.Message; }
+        finally { _busy = false; }
+    }
+
+    private void Logout()
+    {
+        Authentication.Logout();
+        _tables.Clear();
+        _password = string.Empty;
+        _error = null;
+    }
+}

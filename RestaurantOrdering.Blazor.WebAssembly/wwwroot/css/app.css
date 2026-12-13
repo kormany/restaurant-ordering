@@ -1,0 +1,16 @@
+body { background: #f7f8fa; color: #202a32; }
+.site-header { background: #243d35; color: white; }
+.site-nav { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; padding-top: 1rem; padding-bottom: 1rem; }
+.site-header a { color: #fff; text-decoration: none; }
+.site-header .brand { font-size: 1.15rem; font-weight: 700; }
+.nav-links { display: flex; gap: 1rem; }
+.nav-links a.active { text-decoration: underline; text-underline-offset: .3em; }
+.page-content { padding-top: 2rem; padding-bottom: 3rem; }
+h1 { margin-bottom: 1.25rem; font-size: 2rem; }
+h2 { font-size: 1.4rem; }
+h3 { font-size: 1.2rem; }
+h4 { font-size: 1.05rem; }
+.panel { background: white; border: 1px solid #dfe4e1; border-radius: .6rem; padding: 1.25rem; }
+.form-panel { max-width: 32rem; }
+.loading { padding: 2rem; }
+#blazor-error-ui { display: none; position: fixed; bottom: 0; width: 100%; padding: 1rem; background: #fff3cd; z-index: 1000; }

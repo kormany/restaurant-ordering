@@ -1,0 +1,14 @@
+@inherits LayoutComponentBase
+
+<header class="site-header">
+    <nav class="container site-nav" aria-label="Fő navigáció">
+        <a class="brand" href="/">Éttermi rendelés</a>
+        <div class="nav-links">
+            <NavLink href="guest">Vendégek</NavLink>
+            <NavLink href="staff">Személyzet</NavLink>
+        </div>
+    </nav>
+</header>
+<main class="container page-content">
+    @Body
+</main>

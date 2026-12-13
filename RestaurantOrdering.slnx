@@ -3,4 +3,5 @@
   <Project Path="RestaurantOrdering.DataAccess/RestaurantOrdering.DataAccess.csproj" />
   <Project Path="RestaurantOrdering.Tests/RestaurantOrdering.Tests.csproj" />
   <Project Path="RestaurantOrdering.Shared/RestaurantOrdering.Shared.csproj" />
+  <Project Path="RestaurantOrdering.Blazor.WebAssembly/RestaurantOrdering.Blazor.WebAssembly.csproj" />
 </Solution>

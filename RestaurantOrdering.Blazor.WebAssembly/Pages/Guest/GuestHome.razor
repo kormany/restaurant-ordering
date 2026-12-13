@@ -1,0 +1,120 @@
+@page "/guest"
+@inject AuthenticationService Authentication
+@inject SessionState Session
+@inject GuestService GuestApi
+<PageTitle>Vendégfelület</PageTitle>
+
+<h1>Vendégfelület</h1>
+@if (_error is not null)
+{
+    <div class="alert alert-danger" role="alert">@_error</div>
+}
+@if (Session.Guest is { } guest)
+{
+    <section class="panel mb-4">
+        <h2>@guest.TableName</h2>
+        @if (_summary is not null)
+        {
+            <p>Aktuális fogyasztás: <strong>@_summary.TotalAmount.ToString("0") Ft</strong></p>
+        }
+        <button class="btn btn-outline-primary" @onclick="RefreshAsync" disabled="@_busy">Frissítés</button>
+        <button class="btn btn-outline-secondary" @onclick="Leave" disabled="@_busy">Kilépés az asztaltól</button>
+    </section>
+    <h2>Étlap</h2>
+    @if (_busy)
+    {
+        <p role="status">Betöltés…</p>
+    }
+    else if (_menu.Count == 0)
+    {
+        <p>Jelenleg nincs megjeleníthető étel.</p>
+    }
+    @foreach (var category in _menu)
+    {
+        <section class="mb-4">
+            <h3>@category.Name</h3>
+            <div class="row g-3">
+                @foreach (var item in category.Items)
+                {
+                    <div class="col-md-6">
+                        <article class="panel h-100">
+                            <h4>@item.Name</h4>
+                            <p>@item.Description</p>
+                            <strong>@item.Price.ToString("0") Ft</strong>
+                        </article>
+                    </div>
+                }
+            </div>
+        </section>
+    }
+}
+else
+{
+    <section class="panel form-panel">
+        <h2>Csatlakozás asztalhoz</h2>
+        <p>Add meg az asztalon található egyedi kódot.</p>
+        <form @onsubmit="JoinAsync" @onsubmit:preventDefault>
+            <label class="form-label" for="access-code">Asztalkód</label>
+            <input id="access-code" class="form-control mb-3" @bind="_accessCode" required minlength="6" autocomplete="off" />
+            <button type="submit" class="btn btn-primary" disabled="@_busy">@(_busy ? "Csatlakozás…" : "Csatlakozás")</button>
+        </form>
+    </section>
+}
+
+@code {
+    private string _accessCode = string.Empty;
+    private string? _error;
+    private bool _busy;
+    private List<MenuCategoryDto> _menu = [];
+    private GuestSessionSummaryDto? _summary;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Session.Guest is not null)
+            await RefreshAsync();
+    }
+
+    private async Task JoinAsync()
+    {
+        if (_busy) return;
+        _busy = true;
+        _error = null;
+        try
+        {
+            await Authentication.JoinAsync(_accessCode);
+            _accessCode = string.Empty;
+            await LoadAsync();
+        }
+        catch (HttpRequestException exception)
+        {
+            _error = exception.StatusCode == HttpStatusCode.NotFound && Session.Guest is null
+                ? "Az asztalkód érvénytelen, vagy az asztal nincs megnyitva."
+                : exception.Message;
+        }
+        finally { _busy = false; }
+    }
+
+    private async Task RefreshAsync()
+    {
+        if (_busy) return;
+        _busy = true;
+        _error = null;
+        try { await LoadAsync(); }
+        catch (HttpRequestException exception) { _error = exception.Message; }
+        finally { _busy = false; }
+    }
+
+    private async Task LoadAsync()
+    {
+        _summary = await GuestApi.GetSessionSummaryAsync();
+        _menu = await GuestApi.GetMenuAsync();
+    }
+
+    private void Leave()
+    {
+        Authentication.LeaveTable();
+        _menu.Clear();
+        _summary = null;
+        _error = null;
+    }
+}
